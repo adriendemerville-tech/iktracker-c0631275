@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { convertToWebP } from "@/lib/image-utils";
+import { sanitizeMetaDescription } from "@/lib/blog-meta";
 import { ContentEditor } from "@/components/blog/ContentEditor";
 import { BlogKpiDashboard } from "@/components/blog/BlogKpiDashboard";
 import { BlogBlacklistManager } from "@/components/admin/BlogBlacklistManager";
@@ -471,7 +472,7 @@ export default function BlogAdmin() {
       slug: postForm.slug,
       subtitle: postForm.subtitle || null,
       content: postForm.content,
-      meta_description: postForm.meta_description || null,
+      meta_description: sanitizeMetaDescription(postForm.meta_description) || null,
       featured_image_url: postForm.featured_image_url || null,
       author_name: postForm.author_name || null,
       status: postForm.status,

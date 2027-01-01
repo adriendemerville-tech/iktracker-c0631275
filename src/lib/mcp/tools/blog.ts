@@ -1,5 +1,6 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
+import { prepareMetaDescription } from "../../blog-meta";
 import { userClient } from "../supabase";
 
 // Accès blog via MCP : RLS blog_posts => écriture réservée au rôle admin.
@@ -13,7 +14,8 @@ const status = z.enum(["draft", "published", "archived"]);
 export const listBlogPostsTool = defineTool({
   name: "list_blog_posts",
   title: "Lister les articles du blog",
-  description: "Liste les articles du blog IKtracker (filtre statut/recherche titre). Brouillons visibles pour les admins.",
+  description:
+    "Liste les articles du blog IKtracker (filtre statut/recherche titre). Brouillons visibles pour les admins.",
   inputSchema: {
     status: status.optional().describe("Filtrer par statut."),
     search: z.string().max(200).optional().describe("Recherche dans le titre."),
@@ -23,13 +25,20 @@ export const listBlogPostsTool = defineTool({
   handler: async ({ status: s, search, limit }, ctx) => {
     if (!ctx.isAuthenticated()) return unauth;
     try {
-      let q = sb(ctx).from("blog_posts").select(LIST_COLS).is("deleted_at", null)
-        .order("updated_at", { ascending: false }).limit(limit ?? 50);
+      let q = sb(ctx)
+        .from("blog_posts")
+        .select(LIST_COLS)
+        .is("deleted_at", null)
+        .order("updated_at", { ascending: false })
+        .limit(limit ?? 50);
       if (s) q = q.eq("status", s);
       if (search) q = q.ilike("title", `%${search}%`);
       const { data, error } = await q;
       if (error) return err(error.message);
-      return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }], structuredContent: { posts: data ?? [] } };
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+        structuredContent: { posts: data ?? [] },
+      };
     } catch (e) {
       return err((e as Error).message);
     }
@@ -45,10 +54,17 @@ export const getBlogPostTool = defineTool({
   handler: async ({ slug }, ctx) => {
     if (!ctx.isAuthenticated()) return unauth;
     try {
-      const { data, error } = await sb(ctx).from("blog_posts").select("*").eq("slug", slug).maybeSingle();
+      const { data, error } = await sb(ctx)
+        .from("blog_posts")
+        .select("*")
+        .eq("slug", slug)
+        .maybeSingle();
       if (error) return err(error.message);
       if (!data) return err("Article introuvable");
-      return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }], structuredContent: { post: data } };
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+        structuredContent: { post: data },
+      };
     } catch (e) {
       return err((e as Error).message);
     }
@@ -58,8 +74,14 @@ export const getBlogPostTool = defineTool({
 const fields = {
   title: z.string().min(1).max(200),
   subtitle: z.string().max(300).optional(),
-  content: z.string().describe("Contenu Markdown (un seul H1 = le titre ; utiliser ## dans le contenu)."),
-  meta_description: z.string().max(170).optional(),
+  content: z
+    .string()
+    .describe("Contenu Markdown (un seul H1 = le titre ; utiliser ## dans le contenu)."),
+  meta_description: z
+    .string()
+    .max(170)
+    .optional()
+    .describe("Texte brut SEO, 170 caractères max. Le HTML est retiré à l'enregistrement."),
   featured_image_url: z.string().url().optional(),
   author_name: z.string().max(100).optional(),
   is_listed: z.boolean().optional(),
@@ -72,16 +94,33 @@ export const createBlogPostTool = defineTool({
   title: "Créer un article",
   description: "Crée un article (brouillon par défaut). Réservé aux admins IKtracker.",
   inputSchema: { slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/), ...fields },
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
   handler: async (input, ctx) => {
     if (!ctx.isAuthenticated()) return unauth;
     try {
       const st = input.status ?? "draft";
-      const { data, error } = await sb(ctx).from("blog_posts")
-        .insert({ ...input, status: st, published_at: st === "published" ? new Date().toISOString() : null })
-        .select(LIST_COLS).single();
+      const meta = prepareMetaDescription(input.meta_description);
+      if (!meta.ok) return err(meta.error);
+      const { data, error } = await sb(ctx)
+        .from("blog_posts")
+        .insert({
+          ...input,
+          meta_description: input.meta_description === undefined ? undefined : meta.value,
+          status: st,
+          published_at: st === "published" ? new Date().toISOString() : null,
+        })
+        .select(LIST_COLS)
+        .single();
       if (error) return err(error.message);
-      return { content: [{ type: "text", text: `Article créé : ${data.slug} (${data.status})` }], structuredContent: { post: data } };
+      return {
+        content: [{ type: "text", text: `Article créé : ${data.slug} (${data.status})` }],
+        structuredContent: { post: data },
+      };
     } catch (e) {
       return err((e as Error).message);
     }
@@ -91,7 +130,8 @@ export const createBlogPostTool = defineTool({
 export const updateBlogPostTool = defineTool({
   name: "update_blog_post",
   title: "Modifier / publier un article",
-  description: "Met à jour un article par slug (contenu, SEO, statut draft/published/archived). Réservé aux admins.",
+  description:
+    "Met à jour un article par slug (contenu, SEO, statut draft/published/archived). Réservé aux admins.",
   inputSchema: {
     slug: z.string().min(1),
     title: fields.title.optional(),
@@ -104,20 +144,44 @@ export const updateBlogPostTool = defineTool({
     seo_indexable: fields.seo_indexable,
     status: fields.status,
   },
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
   handler: async ({ slug, ...patch }, ctx) => {
     if (!ctx.isAuthenticated()) return unauth;
     try {
       const client = sb(ctx);
-      const upd: Record<string, unknown> = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+      const upd: Record<string, unknown> = Object.fromEntries(
+        Object.entries(patch).filter(([, v]) => v !== undefined),
+      );
+      if (patch.meta_description !== undefined) {
+        const meta = prepareMetaDescription(patch.meta_description);
+        if (!meta.ok) return err(meta.error);
+        upd.meta_description = meta.value;
+      }
       if (patch.status === "published") {
-        const { data: cur } = await client.from("blog_posts").select("published_at").eq("slug", slug).maybeSingle();
+        const { data: cur } = await client
+          .from("blog_posts")
+          .select("published_at")
+          .eq("slug", slug)
+          .maybeSingle();
         if (!cur?.published_at) upd.published_at = new Date().toISOString();
       }
-      const { data, error } = await client.from("blog_posts").update(upd).eq("slug", slug).select(LIST_COLS).maybeSingle();
+      const { data, error } = await client
+        .from("blog_posts")
+        .update(upd)
+        .eq("slug", slug)
+        .select(LIST_COLS)
+        .maybeSingle();
       if (error) return err(error.message);
       if (!data) return err("Article introuvable ou droits insuffisants (admin requis)");
-      return { content: [{ type: "text", text: `Article mis à jour : ${data.slug} (${data.status})` }], structuredContent: { post: data } };
+      return {
+        content: [{ type: "text", text: `Article mis à jour : ${data.slug} (${data.status})` }],
+        structuredContent: { post: data },
+      };
     } catch (e) {
       return err((e as Error).message);
     }

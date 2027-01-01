@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
+  CONFIRMATION_SECRET_MISSING,
   TOKEN_TTL_MS,
   appendAdminReply,
+  confirmationSecret,
   escapeIlike,
   issueConfirmationToken,
   normalizeAdminStatus,
@@ -46,6 +48,70 @@ describe("statuts support", () => {
     expect(normalizeAdminStatus("archivé")).toBe("archive");
     expect(normalizeAdminStatus("archive")).toBe("archive");
     expect(normalizeAdminStatus("brouillon")).toBeNull();
+  });
+});
+
+describe("secret de confirmation", () => {
+  const keys = [
+    "MCP_REPLY_CONFIRMATION_SECRET",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_JWT_SECRET",
+  ] as const;
+  const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+
+  afterEach(() => {
+    for (const key of keys) {
+      const value = previous[key];
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  it("n'utilise que MCP_REPLY_CONFIRMATION_SECRET", () => {
+    process.env.MCP_REPLY_CONFIRMATION_SECRET = "dedicated-secret";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role";
+    process.env.SUPABASE_JWT_SECRET = "jwt-secret";
+    expect(confirmationSecret()).toBe("dedicated-secret");
+  });
+
+  it("ignore les secrets de repli quand le secret dédié est absent", () => {
+    delete process.env.MCP_REPLY_CONFIRMATION_SECRET;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role";
+    process.env.SUPABASE_JWT_SECRET = "jwt-secret";
+    expect(confirmationSecret()).toBe("");
+  });
+
+  it("refuse d'émettre un jeton sans secret dédié", async () => {
+    delete process.env.MCP_REPLY_CONFIRMATION_SECRET;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role";
+    await expect(
+      issueConfirmationToken({
+        messageId: "11111111-1111-1111-1111-111111111111",
+        content: "Réponse A",
+        closingIndex: 1,
+      }),
+    ).rejects.toThrow(CONFIRMATION_SECRET_MISSING);
+  });
+
+  it("refuse de vérifier un jeton sans secret dédié", async () => {
+    delete process.env.MCP_REPLY_CONFIRMATION_SECRET;
+    const verified = await verifyConfirmationToken({
+      token: "abc.1.def",
+      messageId: "11111111-1111-1111-1111-111111111111",
+      content: "Réponse A",
+    });
+    expect(verified).toEqual({ ok: false, reason: CONFIRMATION_SECRET_MISSING });
+  });
+
+  it("le bundle MCP n'utilise plus les secrets de repli", () => {
+    const bundle = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), "../../../supabase/functions/mcp/index.ts"),
+      "utf8",
+    );
+    expect(bundle).toContain("MCP_REPLY_CONFIRMATION_SECRET");
+    expect(bundle).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
+    expect(bundle).not.toContain("SUPABASE_JWT_SECRET");
+    expect(bundle).toMatch(/Secret de confirmation non configur/);
   });
 });
 

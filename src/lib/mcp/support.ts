@@ -45,10 +45,10 @@ export type FeedbackRow = {
 };
 
 const FEEDBACK_COLS =
-  "id, user_id, message, image_url, response, responded_at, read_by_user, created_at, phone_number, device_info, is_admin_message, rating";
+  "id, user_id, message, image_url, response, responded_at, read_by_user, created_at, phone_number, device_info, is_admin_message, rating" as const;
 
 export function feedbackSelect(includeStatus: boolean) {
-  return includeStatus ? `${FEEDBACK_COLS}, status` : FEEDBACK_COLS;
+  return includeStatus ? (`${FEEDBACK_COLS}, status` as const) : FEEDBACK_COLS;
 }
 
 export function normalizeAdminStatus(value: string): AdminStatus | null {
@@ -89,13 +89,11 @@ export function readEnv(name: string): string | undefined {
   return undefined;
 }
 
+export const CONFIRMATION_SECRET_MISSING =
+  "Secret de confirmation non configuré. Définir MCP_REPLY_CONFIRMATION_SECRET dans les secrets des Edge Functions.";
+
 export function confirmationSecret() {
-  return (
-    readEnv("MCP_REPLY_CONFIRMATION_SECRET") ||
-    readEnv("SUPABASE_SERVICE_ROLE_KEY") ||
-    readEnv("SUPABASE_JWT_SECRET") ||
-    ""
-  );
+  return readEnv("MCP_REPLY_CONFIRMATION_SECRET")?.trim() || "";
 }
 
 function bytesToBase64Url(bytes: ArrayBuffer | Uint8Array) {
@@ -129,7 +127,7 @@ export async function issueConfirmationToken(opts: {
   secret?: string;
 }) {
   const secret = opts.secret ?? confirmationSecret();
-  if (!secret) throw new Error("Secret de confirmation MCP manquant dans le runtime.");
+  if (!secret) throw new Error(CONFIRMATION_SECRET_MISSING);
   const exp = (opts.now ?? Date.now()) + TOKEN_TTL_MS;
   const mac = await hmacSha256(
     secret,
@@ -150,7 +148,7 @@ export async function verifyConfirmationToken(opts: {
   secret?: string;
 }): Promise<{ ok: true; closingIndex: number } | { ok: false; reason: string }> {
   const secret = opts.secret ?? confirmationSecret();
-  if (!secret) return { ok: false, reason: "Secret de confirmation MCP manquant dans le runtime." };
+  if (!secret) return { ok: false, reason: CONFIRMATION_SECRET_MISSING };
   const parts = opts.token.split(".");
   if (parts.length !== 3) return { ok: false, reason: "Jeton de confirmation invalide." };
   const exp = Number.parseInt(parts[0], 36);

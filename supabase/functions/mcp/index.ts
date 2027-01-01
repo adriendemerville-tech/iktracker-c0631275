@@ -422,6 +422,25 @@ var delete_trip_default = defineTool6({
 // src/lib/mcp/tools/blog.ts
 import { defineTool as defineTool7 } from "npm:@lovable.dev/mcp-js@0.24.0";
 import { z as z6 } from "npm:zod@^3.24.2";
+
+// src/lib/blog-meta.ts
+var META_DESCRIPTION_MAX = 170;
+function sanitizeMetaDescription(value) {
+  return value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+}
+function prepareMetaDescription(value) {
+  if (value == null) return { ok: true, value: null };
+  const cleaned = sanitizeMetaDescription(value);
+  if (cleaned.length > META_DESCRIPTION_MAX) {
+    return {
+      ok: false,
+      error: `meta_description ne doit pas d\xE9passer ${META_DESCRIPTION_MAX} caract\xE8res.`
+    };
+  }
+  return { ok: true, value: cleaned || null };
+}
+
+// src/lib/mcp/tools/blog.ts
 var sb = userClient;
 var unauth = { content: [{ type: "text", text: "Non authentifi\xE9" }], isError: true };
 var err = (m) => ({ content: [{ type: "text", text: m }], isError: true });
@@ -445,7 +464,10 @@ var listBlogPostsTool = defineTool7({
       if (search) q = q.ilike("title", `%${search}%`);
       const { data, error } = await q;
       if (error) return err(error.message);
-      return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }], structuredContent: { posts: data ?? [] } };
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+        structuredContent: { posts: data ?? [] }
+      };
     } catch (e) {
       return err(e.message);
     }
@@ -463,7 +485,10 @@ var getBlogPostTool = defineTool7({
       const { data, error } = await sb(ctx).from("blog_posts").select("*").eq("slug", slug).maybeSingle();
       if (error) return err(error.message);
       if (!data) return err("Article introuvable");
-      return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }], structuredContent: { post: data } };
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+        structuredContent: { post: data }
+      };
     } catch (e) {
       return err(e.message);
     }
@@ -473,7 +498,7 @@ var fields = {
   title: z6.string().min(1).max(200),
   subtitle: z6.string().max(300).optional(),
   content: z6.string().describe("Contenu Markdown (un seul H1 = le titre ; utiliser ## dans le contenu)."),
-  meta_description: z6.string().max(170).optional(),
+  meta_description: z6.string().max(170).optional().describe("Texte brut SEO, 170 caract\xE8res max. Le HTML est retir\xE9 \xE0 l'enregistrement."),
   featured_image_url: z6.string().url().optional(),
   author_name: z6.string().max(100).optional(),
   is_listed: z6.boolean().optional(),
@@ -485,14 +510,29 @@ var createBlogPostTool = defineTool7({
   title: "Cr\xE9er un article",
   description: "Cr\xE9e un article (brouillon par d\xE9faut). R\xE9serv\xE9 aux admins IKtracker.",
   inputSchema: { slug: z6.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/), ...fields },
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false
+  },
   handler: async (input, ctx) => {
     if (!ctx.isAuthenticated()) return unauth;
     try {
       const st = input.status ?? "draft";
-      const { data, error } = await sb(ctx).from("blog_posts").insert({ ...input, status: st, published_at: st === "published" ? (/* @__PURE__ */ new Date()).toISOString() : null }).select(LIST_COLS).single();
+      const meta = prepareMetaDescription(input.meta_description);
+      if (!meta.ok) return err(meta.error);
+      const { data, error } = await sb(ctx).from("blog_posts").insert({
+        ...input,
+        meta_description: input.meta_description === void 0 ? void 0 : meta.value,
+        status: st,
+        published_at: st === "published" ? (/* @__PURE__ */ new Date()).toISOString() : null
+      }).select(LIST_COLS).single();
       if (error) return err(error.message);
-      return { content: [{ type: "text", text: `Article cr\xE9\xE9 : ${data.slug} (${data.status})` }], structuredContent: { post: data } };
+      return {
+        content: [{ type: "text", text: `Article cr\xE9\xE9 : ${data.slug} (${data.status})` }],
+        structuredContent: { post: data }
+      };
     } catch (e) {
       return err(e.message);
     }
@@ -514,12 +554,24 @@ var updateBlogPostTool = defineTool7({
     seo_indexable: fields.seo_indexable,
     status: fields.status
   },
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false
+  },
   handler: async ({ slug, ...patch }, ctx) => {
     if (!ctx.isAuthenticated()) return unauth;
     try {
       const client = sb(ctx);
-      const upd = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== void 0));
+      const upd = Object.fromEntries(
+        Object.entries(patch).filter(([, v]) => v !== void 0)
+      );
+      if (patch.meta_description !== void 0) {
+        const meta = prepareMetaDescription(patch.meta_description);
+        if (!meta.ok) return err(meta.error);
+        upd.meta_description = meta.value;
+      }
       if (patch.status === "published") {
         const { data: cur } = await client.from("blog_posts").select("published_at").eq("slug", slug).maybeSingle();
         if (!cur?.published_at) upd.published_at = (/* @__PURE__ */ new Date()).toISOString();
@@ -527,7 +579,10 @@ var updateBlogPostTool = defineTool7({
       const { data, error } = await client.from("blog_posts").update(upd).eq("slug", slug).select(LIST_COLS).maybeSingle();
       if (error) return err(error.message);
       if (!data) return err("Article introuvable ou droits insuffisants (admin requis)");
-      return { content: [{ type: "text", text: `Article mis \xE0 jour : ${data.slug} (${data.status})` }], structuredContent: { post: data } };
+      return {
+        content: [{ type: "text", text: `Article mis \xE0 jour : ${data.slug} (${data.status})` }],
+        structuredContent: { post: data }
+      };
     } catch (e) {
       return err(e.message);
     }
@@ -619,8 +674,9 @@ function readEnv(name) {
   if (typeof process !== "undefined") return process.env[name];
   return void 0;
 }
+var CONFIRMATION_SECRET_MISSING = "Secret de confirmation non configur\xE9. D\xE9finir MCP_REPLY_CONFIRMATION_SECRET dans les secrets des Edge Functions.";
 function confirmationSecret() {
-  return readEnv("MCP_REPLY_CONFIRMATION_SECRET") || readEnv("SUPABASE_SERVICE_ROLE_KEY") || readEnv("SUPABASE_JWT_SECRET") || "";
+  return readEnv("MCP_REPLY_CONFIRMATION_SECRET")?.trim() || "";
 }
 function bytesToBase64Url(bytes) {
   const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -644,7 +700,7 @@ function tokenPayload(messageId, content, closingIndex, exp) {
 }
 async function issueConfirmationToken(opts) {
   const secret = opts.secret ?? confirmationSecret();
-  if (!secret) throw new Error("Secret de confirmation MCP manquant dans le runtime.");
+  if (!secret) throw new Error(CONFIRMATION_SECRET_MISSING);
   const exp = (opts.now ?? Date.now()) + TOKEN_TTL_MS;
   const mac = await hmacSha256(
     secret,
@@ -658,7 +714,7 @@ async function issueConfirmationToken(opts) {
 }
 async function verifyConfirmationToken(opts) {
   const secret = opts.secret ?? confirmationSecret();
-  if (!secret) return { ok: false, reason: "Secret de confirmation MCP manquant dans le runtime." };
+  if (!secret) return { ok: false, reason: CONFIRMATION_SECRET_MISSING };
   const parts = opts.token.split(".");
   if (parts.length !== 3) return { ok: false, reason: "Jeton de confirmation invalide." };
   const exp = Number.parseInt(parts[0], 36);
@@ -766,8 +822,9 @@ var listSupportMessagesTool = defineTool8({
         });
         if (error) return err2(error.message);
         const found = (data ?? []).map((u) => u.user_id);
-        userIds = userIds ? userIds.filter((id) => found.includes(id)) : found;
-        if (userIds.length === 0) {
+        const matchedIds = userIds ? userIds.filter((id) => found.includes(id)) : found;
+        userIds = matchedIds;
+        if (matchedIds.length === 0) {
           return {
             content: [{ type: "text", text: JSON.stringify([], null, 2) }],
             structuredContent: { messages: [], count: 0 }
@@ -870,7 +927,7 @@ var getSupportThreadTool = defineTool8({
 var replySupportMessageTool = defineTool8({
   name: "reply_support_message",
   title: "R\xE9pondre \xE0 un message support",
-  description: "R\xE9pond \xE0 un message comme le dashboard admin : signature Adrien, enregistrement dans feedback.response, e-mail admin-reply. Par d\xE9faut dryRun=true (aper\xE7u + confirmation_token ~10 min). L'envoi r\xE9el exige dryRun=false et le jeton. R\xE9serv\xE9 aux admins.",
+  description: "R\xE9pond \xE0 un message comme le dashboard admin : signature Adrien, enregistrement dans feedback.response, e-mail admin-reply. Par d\xE9faut dryRun=true (aper\xE7u + confirmation_token ~10 min). L'envoi r\xE9el exige dryRun=false, le jeton et le secret MCP_REPLY_CONFIRMATION_SECRET. R\xE9serv\xE9 aux admins.",
   inputSchema: {
     message_id: z7.string().uuid().describe("Message auquel r\xE9pondre (UUID)."),
     response: z7.string().min(1).max(4e3).describe("Texte de la r\xE9ponse, avant signature."),
@@ -901,11 +958,12 @@ var replySupportMessageTool = defineTool8({
         const { index, closing: closing2 } = pickClosing();
         const signed2 = signAdminReply(content, closing2);
         const fullResponse2 = appendAdminReply(found.row.response, signed2);
-        const issued = await issueConfirmationToken({
+        const secretReady = Boolean(confirmationSecret());
+        const issued = secretReady ? await issueConfirmationToken({
           messageId: message_id,
           content,
           closingIndex: index
-        });
+        }) : null;
         const email = identity?.email ? {
           templateName: "admin-reply",
           recipientEmail: identity.email,
@@ -933,14 +991,16 @@ var replySupportMessageTool = defineTool8({
           },
           email,
           email_skipped_reason: identity?.email ? null : "Aucun e-mail utilisateur trouv\xE9 via search_users.",
-          confirmation_token: issued.token,
-          expires_at: issued.expires_at
+          confirmation_token: issued?.token ?? null,
+          expires_at: issued?.expires_at ?? null,
+          confirmation_unavailable_reason: secretReady ? null : CONFIRMATION_SECRET_MISSING
         };
         return {
           content: [{ type: "text", text: JSON.stringify(payload2, null, 2) }],
           structuredContent: payload2
         };
       }
+      if (!confirmationSecret()) return err2(CONFIRMATION_SECRET_MISSING);
       if (!confirmation_token) return err2("confirmation_token requis lorsque dryRun=false.");
       const verified = await verifyConfirmationToken({
         token: confirmation_token,
