@@ -2,9 +2,11 @@ import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { err, requireAdmin } from "../admin";
 import {
+  CONFIRMATION_SECRET_MISSING,
   CONVERSATION_URL,
   LIST_STATUSES,
   appendAdminReply,
+  confirmationSecret,
   displayName,
   endOfDayIso,
   escapeIlike,
@@ -125,8 +127,9 @@ export const listSupportMessagesTool = defineTool({
         });
         if (error) return err(error.message);
         const found = (data ?? []).map((u: { user_id: string }) => u.user_id);
-        userIds = userIds ? userIds.filter((id) => found.includes(id)) : found;
-        if (userIds.length === 0) {
+        const matchedIds = userIds ? userIds.filter((id) => found.includes(id)) : found;
+        userIds = matchedIds;
+        if (matchedIds.length === 0) {
           return {
             content: [{ type: "text", text: JSON.stringify([], null, 2) }],
             structuredContent: { messages: [], count: 0 },
@@ -177,7 +180,7 @@ export const listSupportMessagesTool = defineTool({
         const message = typeof result.error === "string" ? result.error : result.error.message;
         return err(message);
       }
-      const rows = (result.data ?? []) as FeedbackRow[];
+      const rows = (result.data ?? []) as unknown as FeedbackRow[];
       const identities = await loadIdentities(client, [...new Set(rows.map((r) => r.user_id))]);
       const messages = rows.map((row) => withIdentity(row, identities.get(row.user_id)));
       return {
@@ -221,7 +224,7 @@ export const getSupportThreadTool = defineTool({
       if (thread.error) return err(thread.error.message);
 
       const identity = await loadIdentity(client, found.row.user_id);
-      const messages = ((thread.data ?? []) as FeedbackRow[]).map((row) =>
+      const messages = ((thread.data ?? []) as unknown as FeedbackRow[]).map((row) =>
         withIdentity(row, identity),
       );
       const payload = {
@@ -257,7 +260,7 @@ export const replySupportMessageTool = defineTool({
   name: "reply_support_message",
   title: "Répondre à un message support",
   description:
-    "Répond à un message comme le dashboard admin : signature Adrien, enregistrement dans feedback.response, e-mail admin-reply. Par défaut dryRun=true (aperçu + confirmation_token ~10 min). L'envoi réel exige dryRun=false et le jeton. Réservé aux admins.",
+    "Répond à un message comme le dashboard admin : signature Adrien, enregistrement dans feedback.response, e-mail admin-reply. Par défaut dryRun=true (aperçu + confirmation_token ~10 min). L'envoi réel exige dryRun=false, le jeton et le secret MCP_REPLY_CONFIRMATION_SECRET. Réservé aux admins.",
   inputSchema: {
     message_id: z.string().uuid().describe("Message auquel répondre (UUID)."),
     response: z.string().min(1).max(4000).describe("Texte de la réponse, avant signature."),
@@ -296,11 +299,14 @@ export const replySupportMessageTool = defineTool({
         const { index, closing } = pickClosing();
         const signed = signAdminReply(content, closing);
         const fullResponse = appendAdminReply(found.row.response, signed);
-        const issued = await issueConfirmationToken({
-          messageId: message_id,
-          content,
-          closingIndex: index,
-        });
+        const secretReady = Boolean(confirmationSecret());
+        const issued = secretReady
+          ? await issueConfirmationToken({
+              messageId: message_id,
+              content,
+              closingIndex: index,
+            })
+          : null;
         const email = identity?.email
           ? {
               templateName: "admin-reply",
@@ -332,8 +338,9 @@ export const replySupportMessageTool = defineTool({
           email_skipped_reason: identity?.email
             ? null
             : "Aucun e-mail utilisateur trouvé via search_users.",
-          confirmation_token: issued.token,
-          expires_at: issued.expires_at,
+          confirmation_token: issued?.token ?? null,
+          expires_at: issued?.expires_at ?? null,
+          confirmation_unavailable_reason: secretReady ? null : CONFIRMATION_SECRET_MISSING,
         };
         return {
           content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
@@ -341,6 +348,7 @@ export const replySupportMessageTool = defineTool({
         };
       }
 
+      if (!confirmationSecret()) return err(CONFIRMATION_SECRET_MISSING);
       if (!confirmation_token) return err("confirmation_token requis lorsque dryRun=false.");
       const verified = await verifyConfirmationToken({
         token: confirmation_token,
@@ -391,7 +399,7 @@ export const replySupportMessageTool = defineTool({
 
       const payload = {
         dryRun: false,
-        message: withIdentity(updated as FeedbackRow, identity),
+        message: withIdentity(updated as unknown as FeedbackRow, identity),
         stored_response: fullResponse,
         email: emailResult,
         in_app: {

@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { convertToWebP } from "@/lib/image-utils";
+import { sanitizeMetaDescription } from "@/lib/blog-meta";
 import { ContentBlockEditor } from "@/components/blog/ContentBlockEditor";
 import {
   ArrowLeft,
@@ -197,7 +198,7 @@ export default function BlogEditor() {
       slug: form.slug,
       subtitle: form.subtitle || null,
       content: form.content,
-      meta_description: form.meta_description || null,
+      meta_description: sanitizeMetaDescription(form.meta_description) || null,
       featured_image_url: form.featured_image_url || null,
       author_name: form.author_name || null,
       status,

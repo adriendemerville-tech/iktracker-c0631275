@@ -26,8 +26,8 @@ type RecurringTripInsert = TablesInsert<"recurring_trips">;
 type RecurringTripUpdate = TablesUpdate<"recurring_trips">;
 
 // Les colonnes jsonb sont typées Json : on convertit explicitement plutôt que de caster en any.
-function toJson(value: unknown): Json {
-  return value as Json;
+function toJson(value: unknown): NonNullable<Json> {
+  return value as NonNullable<Json>;
 }
 
 function mapRow(r: RecurringTripRow): RecurringTrip {
