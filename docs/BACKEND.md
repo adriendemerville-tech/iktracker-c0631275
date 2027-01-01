@@ -1445,6 +1445,9 @@ Serveur MCP OAuth 2.1 exposant les données IKtracker à ChatGPT / Claude / Curs
   - `list_trips` — trajets filtrables (date, statut, véhicule).
   - `get_ytd_summary` — cumul année en cours (km, IK, nombre de trajets).
   - `create_trip` — création d'un trajet (`needsApproval = true`).
+  - `update_trip` / `delete_trip` — modification et suppression douce d'un trajet.
+  - `list_blog_posts` / `get_blog_post` / `create_blog_post` / `update_blog_post` — blog, écriture admin.
+  - `list_support_messages` / `get_support_thread` / `reply_support_message` / `mark_message_status` — messages support, admin uniquement.
 - **Edge Function** : `supabase/functions/mcp/index.ts` — auto-générée par `@lovable.dev/mcp-js/stacks/supabase/vite` à chaque build Vite. **Ne pas éditer à la main**. Déployée avec `verify_jwt = false` (la vérification OAuth est faite par mcp-js contre l'issuer Supabase direct).
 - **OAuth 2.1** : Supabase Auth agit comme Authorization Server (DCR activé via `supabase--configure_oauth_server`). Chaque connexion se fait au nom de l'utilisateur — RLS s'applique.
 - **Page de consentement** : `/.lovable/oauth/consent` (`src/pages/OAuthConsent.tsx`) — affiche le nom du client, boutons Approuver/Refuser, redirige vers l'auth si non connecté (préserve `next=`).
@@ -1679,6 +1682,14 @@ Le score de priorité est la somme des poids, plafonnée à 100.
 
 ## MCP blog (2026-10-06)
 Serveur MCP `mcp` (OAuth) : outils list_blog_posts, get_blog_post, create_blog_post, update_blog_post sur public.blog_posts ; écriture limitée par RLS au rôle admin. API REST alternative : edge function blog-api (header x-api-key, table blog_api_keys).
+
+## MCP support (2027-01-01)
+Outils admin uniquement (`has_role(..., 'admin')`, refus explicite sinon) sur `public.feedback`, la table lue par l'onglet Avis de `/admin` :
+- `list_support_messages` — filtres statut, dates, utilisateur, recherche texte ; limite 50 / max 200.
+- `get_support_thread` — fil complet de l'utilisateur (même regroupement `user_id` que le dashboard), identité via `search_users`, réponses déjà envoyées.
+- `reply_support_message` — même mécanisme que `respondMutation` dans `src/pages/Admin.tsx` : signature (`formule, Adrien.`), écriture de `feedback.response` / `responded_at` / `read_by_user=false`, e-mail `admin-reply` via `send-transactional-email` (échec e-mail non bloquant). L'utilisateur voit la réponse dans `/app/messages` et la bannière `AdminReplyBanner`. Par défaut `dryRun=true` : aperçu exact + `confirmation_token` (~10 min, lié au message et au contenu). Envoi réel seulement avec `dryRun=false` et le jeton.
+- `mark_message_status` — `lu` / `traité` / `archivé`. Aucune colonne de statut n'existait (seulement `response`, `responded_at`, `read_by_user`). Migration additive `supabase/migrations/20270101143000_f3a8c1d4-6b27-4e90-9c15-8d4e2a7b1f60.sql` à appliquer à la main ; non appliquée ici.
+Le compositeur actuel du dashboard peut aussi insérer une ligne `is_admin_message=true` ; le MCP de réponse réutilise le chemin `response` + e-mail, qui est celui affiché comme « Adrien » côté utilisateur. Redéployer l'Edge Function `mcp` après merge.
 
 ## Emails d'authentification en français (2026-10-09)
 - Routes serveur TanStack `src/routes/lovable/email/auth/webhook.ts` (hook auth signé, file `auth_emails` via `enqueue_email`) et `preview.ts` ; déployées avec l'app, pas d'edge function.

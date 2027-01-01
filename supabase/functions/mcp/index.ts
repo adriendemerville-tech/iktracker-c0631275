@@ -11,8 +11,8 @@ import { defineTool } from "npm:@lovable.dev/mcp-js@0.24.0";
 // src/lib/mcp/supabase.ts
 import { createClient } from "npm:@supabase/supabase-js@^2.87.3";
 function userClient(ctx) {
-  const url = Deno.env.get("SUPABASE_URL");
-  const key = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_ANON_KEY ?? process.env.SUPABASE_PUBLISHABLE_KEY;
   if (!url) throw new Error("SUPABASE_URL manquante dans le runtime");
   if (!key) throw new Error("Cl\xE9 Supabase (ANON/PUBLISHABLE) manquante dans le runtime");
   return createClient(url, key, {
@@ -49,7 +49,7 @@ var list_vehicles_default = defineTool({
 
 // src/lib/mcp/tools/list-trips.ts
 import { defineTool as defineTool2 } from "npm:@lovable.dev/mcp-js@0.24.0";
-import { z } from "npm:zod@^4.4.3";
+import { z } from "npm:zod@^3.24.2";
 var list_trips_default = defineTool2({
   name: "list_trips",
   title: "Lister mes trajets",
@@ -86,7 +86,7 @@ var list_trips_default = defineTool2({
 
 // src/lib/mcp/tools/get-ytd-summary.ts
 import { defineTool as defineTool3 } from "npm:@lovable.dev/mcp-js@0.24.0";
-import { z as z2 } from "npm:zod@^4.4.3";
+import { z as z2 } from "npm:zod@^3.24.2";
 var get_ytd_summary_default = defineTool3({
   name: "get_ytd_summary",
   title: "Synth\xE8se annuelle IK",
@@ -159,7 +159,7 @@ var get_ytd_summary_default = defineTool3({
 
 // src/lib/mcp/tools/create-trip.ts
 import { defineTool as defineTool4 } from "npm:@lovable.dev/mcp-js@0.24.0";
-import { z as z3 } from "npm:zod@^4.4.3";
+import { z as z3 } from "npm:zod@^3.24.2";
 var create_trip_default = defineTool4({
   name: "create_trip",
   title: "Cr\xE9er un trajet",
@@ -210,7 +210,7 @@ var create_trip_default = defineTool4({
 
 // src/lib/mcp/tools/update-trip.ts
 import { defineTool as defineTool5 } from "npm:@lovable.dev/mcp-js@0.24.0";
-import { z as z4 } from "npm:zod@^4.4.3";
+import { z as z4 } from "npm:zod@^3.24.2";
 
 // src/lib/mcp/ik.ts
 var IK_BAREME = [
@@ -362,7 +362,7 @@ var update_trip_default = defineTool5({
 
 // src/lib/mcp/tools/delete-trip.ts
 import { defineTool as defineTool6 } from "npm:@lovable.dev/mcp-js@0.24.0";
-import { z as z5 } from "npm:zod@^4.4.3";
+import { z as z5 } from "npm:zod@^3.24.2";
 var delete_trip_default = defineTool6({
   name: "delete_trip",
   title: "Supprimer un trajet",
@@ -421,7 +421,7 @@ var delete_trip_default = defineTool6({
 
 // src/lib/mcp/tools/blog.ts
 import { defineTool as defineTool7 } from "npm:@lovable.dev/mcp-js@0.24.0";
-import { z as z6 } from "npm:zod@^4.4.3";
+import { z as z6 } from "npm:zod@^3.24.2";
 var sb = userClient;
 var unauth = { content: [{ type: "text", text: "Non authentifi\xE9" }], isError: true };
 var err = (m) => ({ content: [{ type: "text", text: m }], isError: true });
@@ -534,19 +534,537 @@ var updateBlogPostTool = defineTool7({
   }
 });
 
+// src/lib/mcp/tools/support.ts
+import { defineTool as defineTool8 } from "npm:@lovable.dev/mcp-js@0.24.0";
+import { z as z7 } from "npm:zod@^3.24.2";
+
+// src/lib/mcp/admin.ts
+var unauth2 = {
+  content: [{ type: "text", text: "Non authentifi\xE9" }],
+  isError: true
+};
+var forbidden = {
+  content: [{ type: "text", text: "Acc\xE8s refus\xE9 : r\xF4le admin requis." }],
+  isError: true
+};
+var err2 = (m) => ({
+  content: [{ type: "text", text: m }],
+  isError: true
+});
+async function requireAdmin(ctx) {
+  if (!ctx.isAuthenticated()) return { ok: false, result: unauth2 };
+  const userId = ctx.getUserId();
+  if (!userId) return { ok: false, result: unauth2 };
+  const client = userClient(ctx);
+  const { data, error } = await client.rpc("has_role", { _user_id: userId, _role: "admin" });
+  if (error) return { ok: false, result: err2(error.message) };
+  if (data !== true) return { ok: false, result: forbidden };
+  return { ok: true, client, userId };
+}
+
+// src/lib/mcp/support.ts
+var CLOSING_FORMULAS = [
+  "Bien \xE0 toi",
+  "Amicalement",
+  "Bonne journ\xE9e",
+  "A bient\xF4t"
+];
+var CONVERSATION_URL = "https://iktracker.fr/app/messages";
+var TOKEN_TTL_MS = 10 * 60 * 1e3;
+var LIST_STATUSES = [
+  "lu",
+  "traite",
+  "trait\xE9",
+  "archive",
+  "archiv\xE9",
+  "en_attente",
+  "repondu"
+];
+var FEEDBACK_COLS = "id, user_id, message, image_url, response, responded_at, read_by_user, created_at, phone_number, device_info, is_admin_message, rating";
+function feedbackSelect(includeStatus) {
+  return includeStatus ? `${FEEDBACK_COLS}, status` : FEEDBACK_COLS;
+}
+function normalizeAdminStatus(value) {
+  const v = value.trim().toLowerCase();
+  if (v === "lu") return "lu";
+  if (v === "traite" || v === "trait\xE9") return "traite";
+  if (v === "archive" || v === "archiv\xE9") return "archive";
+  return null;
+}
+function displayName(identity) {
+  if (!identity) return "";
+  return `${identity.first_name || ""} ${identity.last_name || ""}`.trim();
+}
+function signAdminReply(response, closing) {
+  return `${response}
+
+${closing},
+Adrien.`;
+}
+function appendAdminReply(existingResponse, signedResponse) {
+  return existingResponse ? `${existingResponse}
+
+---
+
+${signedResponse}` : signedResponse;
+}
+function pickClosing(index) {
+  const i = index === void 0 ? Math.floor(Math.random() * CLOSING_FORMULAS.length) : (index % CLOSING_FORMULAS.length + CLOSING_FORMULAS.length) % CLOSING_FORMULAS.length;
+  return { index: i, closing: CLOSING_FORMULAS[i] };
+}
+function readEnv(name) {
+  const deno = globalThis.Deno;
+  const fromDeno = deno?.env?.get?.(name);
+  if (fromDeno) return fromDeno;
+  if (typeof process !== "undefined") return process.env[name];
+  return void 0;
+}
+function confirmationSecret() {
+  return readEnv("MCP_REPLY_CONFIRMATION_SECRET") || readEnv("SUPABASE_SERVICE_ROLE_KEY") || readEnv("SUPABASE_JWT_SECRET") || "";
+}
+function bytesToBase64Url(bytes) {
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let bin = "";
+  for (const b of arr) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+async function hmacSha256(secret, payload) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  return bytesToBase64Url(sig);
+}
+function tokenPayload(messageId, content, closingIndex, exp) {
+  return `${messageId}|${content}|${closingIndex}|${exp}`;
+}
+async function issueConfirmationToken(opts) {
+  const secret = opts.secret ?? confirmationSecret();
+  if (!secret) throw new Error("Secret de confirmation MCP manquant dans le runtime.");
+  const exp = (opts.now ?? Date.now()) + TOKEN_TTL_MS;
+  const mac = await hmacSha256(
+    secret,
+    tokenPayload(opts.messageId, opts.content, opts.closingIndex, exp)
+  );
+  return {
+    token: `${exp.toString(36)}.${opts.closingIndex}.${mac.slice(0, 22)}`,
+    expires_at: new Date(exp).toISOString(),
+    exp
+  };
+}
+async function verifyConfirmationToken(opts) {
+  const secret = opts.secret ?? confirmationSecret();
+  if (!secret) return { ok: false, reason: "Secret de confirmation MCP manquant dans le runtime." };
+  const parts = opts.token.split(".");
+  if (parts.length !== 3) return { ok: false, reason: "Jeton de confirmation invalide." };
+  const exp = Number.parseInt(parts[0], 36);
+  const closingIndex = Number.parseInt(parts[1], 10);
+  if (!Number.isFinite(exp) || !Number.isInteger(closingIndex)) {
+    return { ok: false, reason: "Jeton de confirmation invalide." };
+  }
+  if ((opts.now ?? Date.now()) > exp) return { ok: false, reason: "Jeton de confirmation expir\xE9." };
+  const expected = await issueConfirmationToken({
+    messageId: opts.messageId,
+    content: opts.content,
+    closingIndex,
+    now: exp - TOKEN_TTL_MS,
+    secret
+  });
+  if (expected.token !== opts.token) {
+    return { ok: false, reason: "Jeton de confirmation invalide ou contenu modifi\xE9." };
+  }
+  return { ok: true, closingIndex };
+}
+function isMissingStatusColumn(message) {
+  if (!message) return false;
+  return /status/i.test(message) && /(column|schema cache|does not exist)/i.test(message);
+}
+function escapeIlike(term) {
+  return term.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
+}
+function endOfDayIso(date) {
+  return `${date}T23:59:59.999Z`;
+}
+function startOfDayIso(date) {
+  return `${date}T00:00:00.000Z`;
+}
+
+// src/lib/mcp/tools/support.ts
+var DATE = z7.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+var STATUS_MIGRATION_HINT = "La colonne feedback.status est absente. Appliquer \xE0 la main la migration additive 20270101143000_feedback_admin_status.sql.";
+async function loadIdentity(client, userId) {
+  const { data } = await client.rpc("search_users", {
+    search_term: userId,
+    limit_count: 1
+  });
+  const row = Array.isArray(data) ? data[0] : null;
+  if (!row) return null;
+  return {
+    first_name: row.first_name || "",
+    last_name: row.last_name || "",
+    email: row.email || ""
+  };
+}
+async function loadIdentities(client, userIds) {
+  const map = /* @__PURE__ */ new Map();
+  for (const userId of userIds) {
+    const identity = await loadIdentity(client, userId);
+    if (identity) map.set(userId, identity);
+  }
+  return map;
+}
+function withIdentity(row, identity) {
+  return {
+    ...row,
+    user_first_name: identity?.first_name ?? "",
+    user_last_name: identity?.last_name ?? "",
+    user_email: identity?.email ?? "",
+    user_name: displayName(identity)
+  };
+}
+async function fetchFeedbackById(client, id) {
+  const withStatus = await client.from("feedback").select(feedbackSelect(true)).eq("id", id).maybeSingle();
+  if (!withStatus.error) return { row: withStatus.data, hasStatus: true };
+  if (!isMissingStatusColumn(withStatus.error.message)) {
+    return { error: withStatus.error.message, row: null, hasStatus: false };
+  }
+  const fallback = await client.from("feedback").select(feedbackSelect(false)).eq("id", id).maybeSingle();
+  if (fallback.error) return { error: fallback.error.message, row: null, hasStatus: false };
+  return { row: fallback.data, hasStatus: false };
+}
+var listSupportMessagesTool = defineTool8({
+  name: "list_support_messages",
+  title: "Lister les messages support",
+  description: "Liste les messages utilisateurs de public.feedback (dashboard admin). Filtres : statut, plage de dates, utilisateur, recherche texte. Limite par d\xE9faut 50, max 200. R\xE9serv\xE9 aux admins.",
+  inputSchema: {
+    status: z7.enum(LIST_STATUSES).optional().describe(
+      "lu, trait\xE9, archiv\xE9 (colonne status) ; en_attente = sans r\xE9ponse ; repondu = d\xE9j\xE0 r\xE9pondu."
+    ),
+    from: DATE.optional().describe("Date de d\xE9but incluse (YYYY-MM-DD)."),
+    to: DATE.optional().describe("Date de fin incluse (YYYY-MM-DD)."),
+    user_id: z7.string().uuid().optional().describe("Filtrer sur l'UUID de l'utilisateur."),
+    user: z7.string().max(200).optional().describe("Recherche utilisateur (e-mail, nom ou UUID) via search_users."),
+    search: z7.string().max(200).optional().describe("Recherche texte dans le message et la r\xE9ponse."),
+    limit: z7.number().int().min(1).max(200).optional().describe("D\xE9faut 50, max 200.")
+  },
+  annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  handler: async ({ status: status2, from, to, user_id, user, search, limit }, ctx) => {
+    const gate = await requireAdmin(ctx);
+    if (!gate.ok) return gate.result;
+    try {
+      const client = gate.client;
+      let userIds;
+      if (user_id) userIds = [user_id];
+      if (user) {
+        const { data, error } = await client.rpc("search_users", {
+          search_term: user,
+          limit_count: 100
+        });
+        if (error) return err2(error.message);
+        const found = (data ?? []).map((u) => u.user_id);
+        userIds = userIds ? userIds.filter((id) => found.includes(id)) : found;
+        if (userIds.length === 0) {
+          return {
+            content: [{ type: "text", text: JSON.stringify([], null, 2) }],
+            structuredContent: { messages: [], count: 0 }
+          };
+        }
+      }
+      const runQuery = async (includeStatus) => {
+        let q = client.from("feedback").select(feedbackSelect(includeStatus)).order("created_at", { ascending: false }).limit(limit ?? 50);
+        if (from) q = q.gte("created_at", startOfDayIso(from));
+        if (to) q = q.lte("created_at", endOfDayIso(to));
+        if (userIds) q = q.in("user_id", userIds);
+        if (search) {
+          const term = escapeIlike(search);
+          q = q.or(`message.ilike.%${term}%,response.ilike.%${term}%`);
+        }
+        if (status2 === "en_attente") q = q.is("response", null).eq("is_admin_message", false);
+        if (status2 === "repondu") q = q.not("response", "is", null);
+        const adminStatus = status2 ? normalizeAdminStatus(status2) : null;
+        if (adminStatus) {
+          if (!includeStatus) return { error: STATUS_MIGRATION_HINT, data: null };
+          q = q.eq("status", adminStatus);
+        }
+        return q;
+      };
+      let result = await runQuery(true);
+      if (result.error && typeof result.error === "string" && result.error === STATUS_MIGRATION_HINT) {
+        return err2(STATUS_MIGRATION_HINT);
+      }
+      if (result.error && typeof result.error !== "string" && isMissingStatusColumn(result.error.message)) {
+        if (status2 && normalizeAdminStatus(status2)) return err2(STATUS_MIGRATION_HINT);
+        result = await runQuery(false);
+      }
+      if (result.error) {
+        const message = typeof result.error === "string" ? result.error : result.error.message;
+        return err2(message);
+      }
+      const rows = result.data ?? [];
+      const identities = await loadIdentities(client, [...new Set(rows.map((r) => r.user_id))]);
+      const messages = rows.map((row) => withIdentity(row, identities.get(row.user_id)));
+      return {
+        content: [{ type: "text", text: JSON.stringify(messages, null, 2) }],
+        structuredContent: { messages, count: messages.length }
+      };
+    } catch (e) {
+      return err2(e.message);
+    }
+  }
+});
+var getSupportThreadTool = defineTool8({
+  name: "get_support_thread",
+  title: "Lire un fil support",
+  description: "Retourne le fil complet de la conversation (tous les messages public.feedback de l'utilisateur, comme le dashboard admin), l'identit\xE9 (nom, e-mail) et les r\xE9ponses d\xE9j\xE0 envoy\xE9es. R\xE9serv\xE9 aux admins.",
+  inputSchema: {
+    message_id: z7.string().uuid().describe("Identifiant d'un message du fil (UUID).")
+  },
+  annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  handler: async ({ message_id }, ctx) => {
+    const gate = await requireAdmin(ctx);
+    if (!gate.ok) return gate.result;
+    try {
+      const client = gate.client;
+      const found = await fetchFeedbackById(client, message_id);
+      if (found.error) return err2(found.error);
+      if (!found.row) return err2("Message introuvable");
+      const loadThread = async (includeStatus) => client.from("feedback").select(feedbackSelect(includeStatus)).eq("user_id", found.row.user_id).order("created_at", { ascending: true });
+      let thread = await loadThread(found.hasStatus);
+      if (thread.error && isMissingStatusColumn(thread.error.message))
+        thread = await loadThread(false);
+      if (thread.error) return err2(thread.error.message);
+      const identity = await loadIdentity(client, found.row.user_id);
+      const messages = (thread.data ?? []).map(
+        (row) => withIdentity(row, identity)
+      );
+      const payload = {
+        user: {
+          user_id: found.row.user_id,
+          first_name: identity?.first_name ?? "",
+          last_name: identity?.last_name ?? "",
+          name: displayName(identity),
+          email: identity?.email ?? ""
+        },
+        message_id,
+        messages,
+        replies: messages.filter((m) => m.response).map((m) => ({
+          message_id: m.id,
+          response: m.response,
+          responded_at: m.responded_at,
+          read_by_user: m.read_by_user
+        }))
+      };
+      return {
+        content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+        structuredContent: payload
+      };
+    } catch (e) {
+      return err2(e.message);
+    }
+  }
+});
+var replySupportMessageTool = defineTool8({
+  name: "reply_support_message",
+  title: "R\xE9pondre \xE0 un message support",
+  description: "R\xE9pond \xE0 un message comme le dashboard admin : signature Adrien, enregistrement dans feedback.response, e-mail admin-reply. Par d\xE9faut dryRun=true (aper\xE7u + confirmation_token ~10 min). L'envoi r\xE9el exige dryRun=false et le jeton. R\xE9serv\xE9 aux admins.",
+  inputSchema: {
+    message_id: z7.string().uuid().describe("Message auquel r\xE9pondre (UUID)."),
+    response: z7.string().min(1).max(4e3).describe("Texte de la r\xE9ponse, avant signature."),
+    dryRun: z7.boolean().optional().describe("Aper\xE7u par d\xE9faut (true). false pour envoyer avec le jeton."),
+    confirmation_token: z7.string().optional().describe("Jeton renvoy\xE9 par l'aper\xE7u, obligatoire si dryRun=false.")
+  },
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: true
+  },
+  handler: async ({ message_id, response, dryRun, confirmation_token }, ctx) => {
+    const gate = await requireAdmin(ctx);
+    if (!gate.ok) return gate.result;
+    const preview = dryRun !== false;
+    try {
+      const client = gate.client;
+      const found = await fetchFeedbackById(client, message_id);
+      if (found.error) return err2(found.error);
+      if (!found.row) return err2("Message introuvable");
+      if (found.row.is_admin_message) {
+        return err2("Ce message est d\xE9j\xE0 un message admin. R\xE9pondre au message utilisateur du fil.");
+      }
+      const identity = await loadIdentity(client, found.row.user_id);
+      const content = response.trim();
+      if (preview) {
+        const { index, closing: closing2 } = pickClosing();
+        const signed2 = signAdminReply(content, closing2);
+        const fullResponse2 = appendAdminReply(found.row.response, signed2);
+        const issued = await issueConfirmationToken({
+          messageId: message_id,
+          content,
+          closingIndex: index
+        });
+        const email = identity?.email ? {
+          templateName: "admin-reply",
+          recipientEmail: identity.email,
+          templateData: {
+            firstName: identity.first_name || "",
+            excerpt: content.slice(0, 400),
+            conversationUrl: CONVERSATION_URL
+          }
+        } : null;
+        const payload2 = {
+          dryRun: true,
+          message_id,
+          user: {
+            user_id: found.row.user_id,
+            name: displayName(identity),
+            email: identity?.email ?? ""
+          },
+          current_response: found.row.response,
+          signed_response: signed2,
+          stored_response: fullResponse2,
+          update: {
+            response: fullResponse2,
+            responded_at: "horodatage \xE0 l'envoi",
+            read_by_user: false
+          },
+          email,
+          email_skipped_reason: identity?.email ? null : "Aucun e-mail utilisateur trouv\xE9 via search_users.",
+          confirmation_token: issued.token,
+          expires_at: issued.expires_at
+        };
+        return {
+          content: [{ type: "text", text: JSON.stringify(payload2, null, 2) }],
+          structuredContent: payload2
+        };
+      }
+      if (!confirmation_token) return err2("confirmation_token requis lorsque dryRun=false.");
+      const verified = await verifyConfirmationToken({
+        token: confirmation_token,
+        messageId: message_id,
+        content
+      });
+      if (!verified.ok) return err2(verified.reason);
+      const { closing } = pickClosing(verified.closingIndex);
+      const signed = signAdminReply(content, closing);
+      const fullResponse = appendAdminReply(found.row.response, signed);
+      const respondedAt = (/* @__PURE__ */ new Date()).toISOString();
+      const { data: updated, error: uErr } = await client.from("feedback").update({
+        response: fullResponse,
+        responded_at: respondedAt,
+        read_by_user: false
+      }).eq("id", message_id).select(feedbackSelect(found.hasStatus)).maybeSingle();
+      if (uErr) return err2(uErr.message);
+      if (!updated) return err2("Message introuvable ou droits insuffisants (admin requis)");
+      let emailResult = { sent: false };
+      if (identity?.email) {
+        try {
+          const { error: mailErr } = await client.functions.invoke("send-transactional-email", {
+            body: {
+              templateName: "admin-reply",
+              recipientEmail: identity.email,
+              idempotencyKey: `admin-reply-${message_id}-${Date.now()}`,
+              templateData: {
+                firstName: identity.first_name || "",
+                excerpt: content.slice(0, 400),
+                conversationUrl: CONVERSATION_URL
+              }
+            }
+          });
+          emailResult = mailErr ? { sent: false, error: mailErr.message } : { sent: true };
+        } catch (e) {
+          emailResult = { sent: false, error: e.message };
+        }
+      } else {
+        emailResult = { sent: false, error: "Aucun e-mail utilisateur trouv\xE9 via search_users." };
+      }
+      const payload = {
+        dryRun: false,
+        message: withIdentity(updated, identity),
+        stored_response: fullResponse,
+        email: emailResult,
+        in_app: {
+          conversation: CONVERSATION_URL,
+          banner: "AdminReplyBanner si read_by_user=false"
+        }
+      };
+      return {
+        content: [{ type: "text", text: `R\xE9ponse enregistr\xE9e pour ${message_id}.` }],
+        structuredContent: payload
+      };
+    } catch (e) {
+      return err2(e.message);
+    }
+  }
+});
+var markMessageStatusTool = defineTool8({
+  name: "mark_message_status",
+  title: "Marquer le statut d'un message",
+  description: "Marque un message support comme lu, trait\xE9 ou archiv\xE9 (colonne feedback.status). R\xE9serv\xE9 aux admins. N\xE9cessite la migration additive si la colonne n'existe pas encore.",
+  inputSchema: {
+    message_id: z7.string().uuid().describe("Identifiant du message (UUID)."),
+    status: z7.enum(["lu", "trait\xE9", "traite", "archiv\xE9", "archive"]).describe("lu, trait\xE9 ou archiv\xE9.")
+  },
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false
+  },
+  handler: async ({ message_id, status: status2 }, ctx) => {
+    const gate = await requireAdmin(ctx);
+    if (!gate.ok) return gate.result;
+    try {
+      const normalized = normalizeAdminStatus(status2);
+      if (!normalized) return err2("Statut invalide. Valeurs : lu, trait\xE9, archiv\xE9.");
+      const { data, error } = await gate.client.from("feedback").update({ status: normalized }).eq("id", message_id).select(feedbackSelect(true)).maybeSingle();
+      if (error) {
+        if (isMissingStatusColumn(error.message)) return err2(STATUS_MIGRATION_HINT);
+        return err2(error.message);
+      }
+      if (!data) return err2("Message introuvable ou droits insuffisants (admin requis)");
+      return {
+        content: [{ type: "text", text: `Message ${message_id} marqu\xE9 ${normalized}.` }],
+        structuredContent: { message: data }
+      };
+    } catch (e) {
+      return err2(e.message);
+    }
+  }
+});
+
 // src/lib/mcp/index.ts
 var projectRef = "yarjaudctshlxkatqgeb";
-var index_default = defineMcp({
+var mcp_default = defineMcp({
   name: "iktracker-mcp",
   title: "IKtracker MCP",
   version: "0.1.0",
-  instructions: "Outils IKtracker pour consulter les trajets, v\xE9hicules et cumuls annuels d'indemnit\xE9s kilom\xE9triques de l'utilisateur connect\xE9, et cr\xE9er, modifier ou supprimer des trajets (recalcul IK automatique au bar\xE8me officiel). Les admins peuvent aussi lire, cr\xE9er, modifier et publier les articles du blog. Toutes les donn\xE9es sont scop\xE9es \xE0 l'utilisateur authentifi\xE9.",
+  instructions: "Outils IKtracker pour consulter les trajets, v\xE9hicules et cumuls annuels d'indemnit\xE9s kilom\xE9triques de l'utilisateur connect\xE9, et cr\xE9er, modifier ou supprimer des trajets (recalcul IK automatique au bar\xE8me officiel). Les admins peuvent aussi lire, cr\xE9er, modifier et publier les articles du blog, et traiter les messages support (liste, fil, r\xE9ponse avec aper\xE7u, statut). Toutes les donn\xE9es sont scop\xE9es \xE0 l'utilisateur authentifi\xE9.",
   auth: auth.oauth.issuer({
     issuer: `https://${projectRef}.supabase.co/auth/v1`,
     acceptedAudiences: "authenticated"
   }),
-  tools: [list_vehicles_default, list_trips_default, get_ytd_summary_default, create_trip_default, update_trip_default, delete_trip_default, listBlogPostsTool, getBlogPostTool, createBlogPostTool, updateBlogPostTool]
+  tools: [
+    list_vehicles_default,
+    list_trips_default,
+    get_ytd_summary_default,
+    create_trip_default,
+    update_trip_default,
+    delete_trip_default,
+    listBlogPostsTool,
+    getBlogPostTool,
+    createBlogPostTool,
+    updateBlogPostTool,
+    listSupportMessagesTool,
+    getSupportThreadTool,
+    replySupportMessageTool,
+    markMessageStatusTool
+  ]
 });
+
 // lovable-mcp-supabase-entry.ts
 import { createSupabaseHandler } from "npm:@lovable.dev/mcp-js@0.24.0/stacks/supabase";
-Deno.serve(createSupabaseHandler(index_default, { functionName: "mcp" }));
+Deno.serve(createSupabaseHandler(mcp_default, { functionName: "mcp" }));
