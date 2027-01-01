@@ -633,7 +633,7 @@ src/
 
 - `src/pages/OAuthConsent.tsx` (route `/.lovable/oauth/consent`) — écran de consentement OAuth 2.1 pour les clients MCP (ChatGPT, Claude, Cursor). Utilise `supabase.auth.oauth.{getAuthorizationDetails,approveAuthorization,denyAuthorization}` (namespace beta).
 - **Redirection auth** : `src/components/AuthForm.tsx` consomme `?next=` sur sign-in, sign-up (`emailRedirectTo`) **et** OAuth social (`redirect_uri`) pour renvoyer l'utilisateur vers la page de consentement après authentification — sans quoi le connecteur "Add to Lovable" retombe silencieusement sur `/`.
-- **Serveur MCP** : défini dans `src/lib/mcp/` (voir doc backend), 4 outils exposés : `list_vehicles`, `list_trips`, `get_ytd_summary`, `create_trip`.
+- **Serveur MCP** : défini dans `src/lib/mcp/` (voir doc backend). Outils : trajets/véhicules, blog admin, et messages support admin (`list_support_messages`, `get_support_thread`, `reply_support_message`, `mark_message_status`).
 - **Vite plugin** : `mcpPlugin()` dans `vite.config.ts` — régénère `supabase/functions/mcp/index.ts` à chaque build.
 
 ## Gate de vérification email (août 2026)

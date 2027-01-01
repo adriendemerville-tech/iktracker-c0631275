@@ -272,7 +272,7 @@ Si un utilisateur demande "Comment calculer mes IK automatiquement ?", voici les
 ### 16. API et Intégrations
 
 * API partenaires pour les cabinets d'expertise comptable et prescripteurs.
-* Serveur MCP (Model Context Protocol) permettant à un assistant IA de lister les trajets, créer un trajet, lister les véhicules et obtenir le cumul annuel.
+* Serveur MCP (Model Context Protocol) permettant à un assistant IA de lister les trajets, créer un trajet, lister les véhicules et obtenir le cumul annuel. Les administrateurs peuvent aussi gérer le blog et les messages support (liste, fil, réponse avec aperçu, statut).
 * Documentation publique de l'API sur https://iktracker.fr/api-docs.
 
 

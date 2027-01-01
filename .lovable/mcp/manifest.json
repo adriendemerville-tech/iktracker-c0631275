@@ -1,7 +1,7 @@
 {
   "version": 1,
   "sdk_version": "0.24.0",
-  "path": "/mcp",
+  "path": "/functions/v1/mcp",
   "auth": {
     "type": "oauth",
     "issuer": "https://yarjaudctshlxkatqgeb.supabase.co/auth/v1",
@@ -442,6 +442,174 @@
           },
           "required": [
             "slug"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_support_messages",
+        "title": "Lister les messages support",
+        "description": "Liste les messages utilisateurs de public.feedback (dashboard admin). Filtres : statut, plage de dates, utilisateur, recherche texte. Limite par défaut 50, max 200. Réservé aux admins.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "lu",
+                "traite",
+                "traité",
+                "archive",
+                "archivé",
+                "en_attente",
+                "repondu"
+              ],
+              "description": "lu, traité, archivé (colonne status) ; en_attente = sans réponse ; repondu = déjà répondu."
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "description": "Date de début incluse (YYYY-MM-DD)."
+            },
+            "to": {
+              "$ref": "#/properties/from",
+              "description": "Date de fin incluse (YYYY-MM-DD)."
+            },
+            "user_id": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Filtrer sur l'UUID de l'utilisateur."
+            },
+            "user": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Recherche utilisateur (e-mail, nom ou UUID) via search_users."
+            },
+            "search": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Recherche texte dans le message et la réponse."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "description": "Défaut 50, max 200."
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "get_support_thread",
+        "title": "Lire un fil support",
+        "description": "Retourne le fil complet de la conversation (tous les messages public.feedback de l'utilisateur, comme le dashboard admin), l'identité (nom, e-mail) et les réponses déjà envoyées. Réservé aux admins.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "message_id": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifiant d'un message du fil (UUID)."
+            }
+          },
+          "required": [
+            "message_id"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "reply_support_message",
+        "title": "Répondre à un message support",
+        "description": "Répond à un message comme le dashboard admin : signature Adrien, enregistrement dans feedback.response, e-mail admin-reply. Par défaut dryRun=true (aperçu + confirmation_token ~10 min). L'envoi réel exige dryRun=false et le jeton. Réservé aux admins.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "message_id": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Message auquel répondre (UUID)."
+            },
+            "response": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000,
+              "description": "Texte de la réponse, avant signature."
+            },
+            "dryRun": {
+              "type": "boolean",
+              "description": "Aperçu par défaut (true). false pour envoyer avec le jeton."
+            },
+            "confirmation_token": {
+              "type": "string",
+              "description": "Jeton renvoyé par l'aperçu, obligatoire si dryRun=false."
+            }
+          },
+          "required": [
+            "message_id",
+            "response"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "mark_message_status",
+        "title": "Marquer le statut d'un message",
+        "description": "Marque un message support comme lu, traité ou archivé (colonne feedback.status). Réservé aux admins. Nécessite la migration additive si la colonne n'existe pas encore.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "message_id": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifiant du message (UUID)."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "lu",
+                "traité",
+                "traite",
+                "archivé",
+                "archive"
+              ],
+              "description": "lu, traité ou archivé."
+            }
+          },
+          "required": [
+            "message_id",
+            "status"
           ],
           "additionalProperties": false,
           "$schema": "http://json-schema.org/draft-07/schema#"
