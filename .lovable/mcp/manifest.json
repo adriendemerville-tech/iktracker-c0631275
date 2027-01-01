@@ -346,7 +346,8 @@
             },
             "meta_description": {
               "type": "string",
-              "maxLength": 170
+              "maxLength": 170,
+              "description": "Texte brut SEO, 170 caractères max. Le HTML est retiré à l'enregistrement."
             },
             "featured_image_url": {
               "type": "string",
@@ -414,7 +415,8 @@
             },
             "meta_description": {
               "type": "string",
-              "maxLength": 170
+              "maxLength": 170,
+              "description": "Texte brut SEO, 170 caractères max. Le HTML est retiré à l'enregistrement."
             },
             "featured_image_url": {
               "type": "string",
@@ -538,7 +540,7 @@
       {
         "name": "reply_support_message",
         "title": "Répondre à un message support",
-        "description": "Répond à un message comme le dashboard admin : signature Adrien, enregistrement dans feedback.response, e-mail admin-reply. Par défaut dryRun=true (aperçu + confirmation_token ~10 min). L'envoi réel exige dryRun=false et le jeton. Réservé aux admins.",
+        "description": "Répond à un message comme le dashboard admin : signature Adrien, enregistrement dans feedback.response, e-mail admin-reply. Par défaut dryRun=true (aperçu + confirmation_token ~10 min). L'envoi réel exige dryRun=false, le jeton et le secret MCP_REPLY_CONFIRMATION_SECRET. Réservé aux admins.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
