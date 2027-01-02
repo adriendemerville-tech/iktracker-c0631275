@@ -453,7 +453,7 @@
       {
         "name": "list_support_messages",
         "title": "Lister les messages support",
-        "description": "Liste les messages utilisateurs de public.feedback (dashboard admin). Filtres : statut, plage de dates, utilisateur, recherche texte. Limite par défaut 50, max 200. Réservé aux admins.",
+        "description": "Liste les messages utilisateurs de public.feedback (dashboard admin). Chaque message expose source, reply_to_email et reply_to_name (expéditeur réel pour la page Contact). Filtres : statut, plage de dates, utilisateur, recherche texte. Limite par défaut 50, max 200. Réservé aux admins.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -514,7 +514,7 @@
       {
         "name": "get_support_thread",
         "title": "Lire un fil support",
-        "description": "Retourne le fil complet de la conversation (tous les messages public.feedback de l'utilisateur, comme le dashboard admin), l'identité (nom, e-mail) et les réponses déjà envoyées. Réservé aux admins.",
+        "description": "Retourne le fil de la conversation, l'identité du compte rattaché, source, reply_to_email / reply_to_name (destinataire réel) et les réponses déjà envoyées. Un message Contact dont l'e-mail diffère du compte rattaché n'est pas mélangé au fil de ce compte. Réservé aux admins.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -540,7 +540,7 @@
       {
         "name": "reply_support_message",
         "title": "Répondre à un message support",
-        "description": "Répond à un message comme le dashboard admin : signature Adrien, enregistrement dans feedback.response, e-mail admin-reply. Par défaut dryRun=true (aperçu + confirmation_token ~10 min). L'envoi réel exige dryRun=false, le jeton et le secret MCP_REPLY_CONFIRMATION_SECRET. Réservé aux admins.",
+        "description": "Répond à un message comme le dashboard admin : signature Adrien, enregistrement dans feedback.response, e-mail admin-reply. Pour un message de la page Contact, le destinataire est device_info.email (reply_to_email), pas l'e-mail du compte user_id. Par défaut dryRun=true (aperçu + confirmation_token ~10 min, lié au destinataire). L'envoi réel exige dryRun=false, le jeton et le secret MCP_REPLY_CONFIRMATION_SECRET. Réservé aux admins.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
