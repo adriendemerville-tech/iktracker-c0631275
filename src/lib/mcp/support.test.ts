@@ -24,6 +24,7 @@ const migrationSql = readFileSync(
 );
 
 const SECRET = "test-mcp-support-secret";
+const RECIPIENT = "destinataire@example.com";
 
 describe("signature de réponse admin", () => {
   it("reprend la formule du dashboard : texte, formule, Adrien", () => {
@@ -89,6 +90,7 @@ describe("secret de confirmation", () => {
         messageId: "11111111-1111-1111-1111-111111111111",
         content: "Réponse A",
         closingIndex: 1,
+        recipientEmail: RECIPIENT,
       }),
     ).rejects.toThrow(CONFIRMATION_SECRET_MISSING);
   });
@@ -99,6 +101,7 @@ describe("secret de confirmation", () => {
       token: "abc.1.def",
       messageId: "11111111-1111-1111-1111-111111111111",
       content: "Réponse A",
+      recipientEmail: RECIPIENT,
     });
     expect(verified).toEqual({ ok: false, reason: CONFIRMATION_SECRET_MISSING });
   });
@@ -122,6 +125,7 @@ describe("jeton de confirmation", () => {
       messageId: "11111111-1111-1111-1111-111111111111",
       content: "Réponse A",
       closingIndex: 1,
+      recipientEmail: RECIPIENT,
       now,
       secret: SECRET,
     });
@@ -131,6 +135,7 @@ describe("jeton de confirmation", () => {
       token: issued.token,
       messageId: "11111111-1111-1111-1111-111111111111",
       content: "Réponse A",
+      recipientEmail: RECIPIENT,
       now: now + 60_000,
       secret: SECRET,
     });
@@ -140,6 +145,7 @@ describe("jeton de confirmation", () => {
       token: issued.token,
       messageId: "11111111-1111-1111-1111-111111111111",
       content: "Réponse B",
+      recipientEmail: RECIPIENT,
       now: now + 60_000,
       secret: SECRET,
     });
@@ -149,15 +155,27 @@ describe("jeton de confirmation", () => {
       token: issued.token,
       messageId: "22222222-2222-2222-2222-222222222222",
       content: "Réponse A",
+      recipientEmail: RECIPIENT,
       now: now + 60_000,
       secret: SECRET,
     });
     expect(otherMessage.ok).toBe(false);
 
+    const otherRecipient = await verifyConfirmationToken({
+      token: issued.token,
+      messageId: "11111111-1111-1111-1111-111111111111",
+      content: "Réponse A",
+      recipientEmail: "autre@example.com",
+      now: now + 60_000,
+      secret: SECRET,
+    });
+    expect(otherRecipient.ok).toBe(false);
+
     const expired = await verifyConfirmationToken({
       token: issued.token,
       messageId: "11111111-1111-1111-1111-111111111111",
       content: "Réponse A",
+      recipientEmail: RECIPIENT,
       now: now + TOKEN_TTL_MS + 1,
       secret: SECRET,
     });

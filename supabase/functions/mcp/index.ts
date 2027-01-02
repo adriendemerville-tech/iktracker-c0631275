@@ -617,6 +617,83 @@ async function requireAdmin(ctx) {
   return { ok: true, client, userId };
 }
 
+// src/lib/support-contact.ts
+var CONTACT_PAGE_SOURCE = "contact_page";
+var CONTACT_REPLY_EMAIL_MISSING = "Impossible d'envoyer la r\xE9ponse : ce message de la page Contact n'a pas d'e-mail destinataire valide dans device_info.email.";
+var CONTACT_CONVERSATION_URL = "https://iktracker.fr/contact";
+var APP_CONVERSATION_URL = "https://iktracker.fr/app/messages";
+var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function isValidEmail(value) {
+  return typeof value === "string" && EMAIL_RE.test(value.trim());
+}
+function normalizeEmail(value) {
+  return value.trim().toLowerCase();
+}
+function emailsMatch(a, b) {
+  if (!a || !b) return false;
+  return normalizeEmail(a) === normalizeEmail(b);
+}
+function parseDeviceInfo(deviceInfo) {
+  if (!deviceInfo || typeof deviceInfo !== "object" || Array.isArray(deviceInfo)) return null;
+  return deviceInfo;
+}
+function feedbackSource(deviceInfo) {
+  const info = parseDeviceInfo(deviceInfo);
+  return typeof info?.source === "string" && info.source.trim() ? info.source.trim() : null;
+}
+function isContactPageMessage(deviceInfo) {
+  return feedbackSource(deviceInfo) === CONTACT_PAGE_SOURCE;
+}
+function contactEmail(deviceInfo) {
+  const info = parseDeviceInfo(deviceInfo);
+  return isValidEmail(info?.email) ? info.email.trim() : null;
+}
+function contactName(deviceInfo) {
+  const info = parseDeviceInfo(deviceInfo);
+  if (typeof info?.name !== "string") return null;
+  const name = info.name.trim();
+  return name || null;
+}
+function resolveReplyTarget(input) {
+  const source = feedbackSource(input.device_info);
+  if (source === CONTACT_PAGE_SOURCE) {
+    const email = contactEmail(input.device_info);
+    const name = contactName(input.device_info);
+    if (!email) {
+      return {
+        source,
+        reply_to_email: null,
+        reply_to_name: name,
+        firstName: name || "",
+        inAppVisible: false,
+        conversationUrl: CONTACT_CONVERSATION_URL,
+        error: CONTACT_REPLY_EMAIL_MISSING
+      };
+    }
+    const inAppVisible = Boolean(input.user_id) && emailsMatch(email, input.accountEmail ?? null);
+    return {
+      source,
+      reply_to_email: email,
+      reply_to_name: name,
+      firstName: name || "",
+      inAppVisible,
+      conversationUrl: inAppVisible ? APP_CONVERSATION_URL : CONTACT_CONVERSATION_URL,
+      error: null
+    };
+  }
+  const accountEmail = isValidEmail(input.accountEmail) ? input.accountEmail.trim() : null;
+  const accountName = input.accountName?.trim() || null;
+  return {
+    source,
+    reply_to_email: accountEmail,
+    reply_to_name: accountName,
+    firstName: input.accountFirstName?.trim() || "",
+    inAppVisible: Boolean(input.user_id),
+    conversationUrl: APP_CONVERSATION_URL,
+    error: null
+  };
+}
+
 // src/lib/mcp/support.ts
 var CLOSING_FORMULAS = [
   "Bien \xE0 toi",
@@ -624,7 +701,6 @@ var CLOSING_FORMULAS = [
   "Bonne journ\xE9e",
   "A bient\xF4t"
 ];
-var CONVERSATION_URL = "https://iktracker.fr/app/messages";
 var TOKEN_TTL_MS = 10 * 60 * 1e3;
 var LIST_STATUSES = [
   "lu",
@@ -695,8 +771,8 @@ async function hmacSha256(secret, payload) {
   const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
   return bytesToBase64Url(sig);
 }
-function tokenPayload(messageId, content, closingIndex, exp) {
-  return `${messageId}|${content}|${closingIndex}|${exp}`;
+function tokenPayload(messageId, content, closingIndex, exp, recipientEmail) {
+  return `${messageId}|${content}|${closingIndex}|${exp}|${recipientEmail.trim().toLowerCase()}`;
 }
 async function issueConfirmationToken(opts) {
   const secret = opts.secret ?? confirmationSecret();
@@ -704,7 +780,7 @@ async function issueConfirmationToken(opts) {
   const exp = (opts.now ?? Date.now()) + TOKEN_TTL_MS;
   const mac = await hmacSha256(
     secret,
-    tokenPayload(opts.messageId, opts.content, opts.closingIndex, exp)
+    tokenPayload(opts.messageId, opts.content, opts.closingIndex, exp, opts.recipientEmail)
   );
   return {
     token: `${exp.toString(36)}.${opts.closingIndex}.${mac.slice(0, 22)}`,
@@ -727,11 +803,15 @@ async function verifyConfirmationToken(opts) {
     messageId: opts.messageId,
     content: opts.content,
     closingIndex,
+    recipientEmail: opts.recipientEmail,
     now: exp - TOKEN_TTL_MS,
     secret
   });
   if (expected.token !== opts.token) {
-    return { ok: false, reason: "Jeton de confirmation invalide ou contenu modifi\xE9." };
+    return {
+      ok: false,
+      reason: "Jeton de confirmation invalide, contenu modifi\xE9 ou destinataire diff\xE9rent."
+    };
   }
   return { ok: true, closingIndex };
 }
@@ -753,6 +833,7 @@ function startOfDayIso(date) {
 var DATE = z7.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 var STATUS_MIGRATION_HINT = "La colonne feedback.status est absente. Appliquer \xE0 la main la migration additive 20270101143000_feedback_admin_status.sql.";
 async function loadIdentity(client, userId) {
+  if (!userId) return null;
   const { data } = await client.rpc("search_users", {
     search_term: userId,
     limit_count: 1
@@ -768,19 +849,37 @@ async function loadIdentity(client, userId) {
 async function loadIdentities(client, userIds) {
   const map = /* @__PURE__ */ new Map();
   for (const userId of userIds) {
+    if (!userId) continue;
     const identity = await loadIdentity(client, userId);
     if (identity) map.set(userId, identity);
   }
   return map;
 }
+function replyTargetFor(row, identity) {
+  return resolveReplyTarget({
+    user_id: row.user_id,
+    device_info: row.device_info,
+    accountEmail: identity?.email ?? "",
+    accountName: displayName(identity),
+    accountFirstName: identity?.first_name ?? ""
+  });
+}
 function withIdentity(row, identity) {
+  const target = replyTargetFor(row, identity);
   return {
     ...row,
     user_first_name: identity?.first_name ?? "",
     user_last_name: identity?.last_name ?? "",
     user_email: identity?.email ?? "",
-    user_name: displayName(identity)
+    user_name: displayName(identity),
+    source: target.source,
+    reply_to_email: target.reply_to_email,
+    reply_to_name: target.reply_to_name
   };
+}
+function isIsolatedContactThread(row, identity) {
+  const target = replyTargetFor(row, identity);
+  return isContactPageMessage(row.device_info) && !target.inAppVisible;
 }
 async function fetchFeedbackById(client, id) {
   const withStatus = await client.from("feedback").select(feedbackSelect(true)).eq("id", id).maybeSingle();
@@ -795,7 +894,7 @@ async function fetchFeedbackById(client, id) {
 var listSupportMessagesTool = defineTool8({
   name: "list_support_messages",
   title: "Lister les messages support",
-  description: "Liste les messages utilisateurs de public.feedback (dashboard admin). Filtres : statut, plage de dates, utilisateur, recherche texte. Limite par d\xE9faut 50, max 200. R\xE9serv\xE9 aux admins.",
+  description: "Liste les messages utilisateurs de public.feedback (dashboard admin). Chaque message expose source, reply_to_email et reply_to_name (exp\xE9diteur r\xE9el pour la page Contact). Filtres : statut, plage de dates, utilisateur, recherche texte. Limite par d\xE9faut 50, max 200. R\xE9serv\xE9 aux admins.",
   inputSchema: {
     status: z7.enum(LIST_STATUSES).optional().describe(
       "lu, trait\xE9, archiv\xE9 (colonne status) ; en_attente = sans r\xE9ponse ; repondu = d\xE9j\xE0 r\xE9pondu."
@@ -862,8 +961,12 @@ var listSupportMessagesTool = defineTool8({
         return err2(message);
       }
       const rows = result.data ?? [];
-      const identities = await loadIdentities(client, [...new Set(rows.map((r) => r.user_id))]);
-      const messages = rows.map((row) => withIdentity(row, identities.get(row.user_id)));
+      const identities = await loadIdentities(client, [
+        ...new Set(rows.map((r) => r.user_id).filter((id) => Boolean(id)))
+      ]);
+      const messages = rows.map(
+        (row) => withIdentity(row, row.user_id ? identities.get(row.user_id) : null)
+      );
       return {
         content: [{ type: "text", text: JSON.stringify(messages, null, 2) }],
         structuredContent: { messages, count: messages.length }
@@ -876,7 +979,7 @@ var listSupportMessagesTool = defineTool8({
 var getSupportThreadTool = defineTool8({
   name: "get_support_thread",
   title: "Lire un fil support",
-  description: "Retourne le fil complet de la conversation (tous les messages public.feedback de l'utilisateur, comme le dashboard admin), l'identit\xE9 (nom, e-mail) et les r\xE9ponses d\xE9j\xE0 envoy\xE9es. R\xE9serv\xE9 aux admins.",
+  description: "Retourne le fil de la conversation, l'identit\xE9 du compte rattach\xE9, source, reply_to_email / reply_to_name (destinataire r\xE9el) et les r\xE9ponses d\xE9j\xE0 envoy\xE9es. Un message Contact dont l'e-mail diff\xE8re du compte rattach\xE9 n'est pas m\xE9lang\xE9 au fil de ce compte. R\xE9serv\xE9 aux admins.",
   inputSchema: {
     message_id: z7.string().uuid().describe("Identifiant d'un message du fil (UUID).")
   },
@@ -889,15 +992,32 @@ var getSupportThreadTool = defineTool8({
       const found = await fetchFeedbackById(client, message_id);
       if (found.error) return err2(found.error);
       if (!found.row) return err2("Message introuvable");
-      const loadThread = async (includeStatus) => client.from("feedback").select(feedbackSelect(includeStatus)).eq("user_id", found.row.user_id).order("created_at", { ascending: true });
+      const identity = await loadIdentity(client, found.row.user_id);
+      const isolatedContact = isIsolatedContactThread(found.row, identity);
+      const isolatedEmail = isolatedContact ? contactEmail(found.row.device_info) : null;
+      const loadThread = async (includeStatus) => {
+        let q = client.from("feedback").select(feedbackSelect(includeStatus)).order("created_at", { ascending: true });
+        if (found.row.user_id) q = q.eq("user_id", found.row.user_id);
+        else q = q.eq("id", found.row.id);
+        return q;
+      };
       let thread = await loadThread(found.hasStatus);
       if (thread.error && isMissingStatusColumn(thread.error.message))
         thread = await loadThread(false);
       if (thread.error) return err2(thread.error.message);
-      const identity = await loadIdentity(client, found.row.user_id);
-      const messages = (thread.data ?? []).map(
-        (row) => withIdentity(row, identity)
-      );
+      let threadRows = thread.data ?? [];
+      if (isolatedContact) {
+        threadRows = threadRows.filter((row) => {
+          if (!isContactPageMessage(row.device_info)) return false;
+          if (isolatedEmail) return emailsMatch(contactEmail(row.device_info), isolatedEmail);
+          return row.id === found.row.id;
+        });
+        if (threadRows.length === 0) threadRows = [found.row];
+      } else if (found.row.user_id) {
+        threadRows = threadRows.filter((row) => !isIsolatedContactThread(row, identity));
+      }
+      const target = replyTargetFor(found.row, identity);
+      const messages = threadRows.map((row) => withIdentity(row, identity));
       const payload = {
         user: {
           user_id: found.row.user_id,
@@ -906,6 +1026,9 @@ var getSupportThreadTool = defineTool8({
           name: displayName(identity),
           email: identity?.email ?? ""
         },
+        source: target.source,
+        reply_to_email: target.reply_to_email,
+        reply_to_name: target.reply_to_name,
         message_id,
         messages,
         replies: messages.filter((m) => m.response).map((m) => ({
@@ -927,7 +1050,7 @@ var getSupportThreadTool = defineTool8({
 var replySupportMessageTool = defineTool8({
   name: "reply_support_message",
   title: "R\xE9pondre \xE0 un message support",
-  description: "R\xE9pond \xE0 un message comme le dashboard admin : signature Adrien, enregistrement dans feedback.response, e-mail admin-reply. Par d\xE9faut dryRun=true (aper\xE7u + confirmation_token ~10 min). L'envoi r\xE9el exige dryRun=false, le jeton et le secret MCP_REPLY_CONFIRMATION_SECRET. R\xE9serv\xE9 aux admins.",
+  description: "R\xE9pond \xE0 un message comme le dashboard admin : signature Adrien, enregistrement dans feedback.response, e-mail admin-reply. Pour un message de la page Contact, le destinataire est device_info.email (reply_to_email), pas l'e-mail du compte user_id. Par d\xE9faut dryRun=true (aper\xE7u + confirmation_token ~10 min, li\xE9 au destinataire). L'envoi r\xE9el exige dryRun=false, le jeton et le secret MCP_REPLY_CONFIRMATION_SECRET. R\xE9serv\xE9 aux admins.",
   inputSchema: {
     message_id: z7.string().uuid().describe("Message auquel r\xE9pondre (UUID)."),
     response: z7.string().min(1).max(4e3).describe("Texte de la r\xE9ponse, avant signature."),
@@ -953,7 +1076,11 @@ var replySupportMessageTool = defineTool8({
         return err2("Ce message est d\xE9j\xE0 un message admin. R\xE9pondre au message utilisateur du fil.");
       }
       const identity = await loadIdentity(client, found.row.user_id);
+      const target = replyTargetFor(found.row, identity);
+      if (target.error) return err2(target.error);
       const content = response.trim();
+      const recipientEmail = target.reply_to_email;
+      const tokenRecipient = recipientEmail ?? "";
       if (preview) {
         const { index, closing: closing2 } = pickClosing();
         const signed2 = signAdminReply(content, closing2);
@@ -962,20 +1089,25 @@ var replySupportMessageTool = defineTool8({
         const issued = secretReady ? await issueConfirmationToken({
           messageId: message_id,
           content,
-          closingIndex: index
+          closingIndex: index,
+          recipientEmail: tokenRecipient
         }) : null;
-        const email = identity?.email ? {
+        const email = recipientEmail ? {
           templateName: "admin-reply",
-          recipientEmail: identity.email,
+          recipientEmail,
+          recipientName: target.reply_to_name,
           templateData: {
-            firstName: identity.first_name || "",
+            firstName: target.firstName,
             excerpt: content.slice(0, 400),
-            conversationUrl: CONVERSATION_URL
+            conversationUrl: target.conversationUrl
           }
         } : null;
         const payload2 = {
           dryRun: true,
           message_id,
+          source: target.source,
+          reply_to_email: target.reply_to_email,
+          reply_to_name: target.reply_to_name,
           user: {
             user_id: found.row.user_id,
             name: displayName(identity),
@@ -990,7 +1122,15 @@ var replySupportMessageTool = defineTool8({
             read_by_user: false
           },
           email,
-          email_skipped_reason: identity?.email ? null : "Aucun e-mail utilisateur trouv\xE9 via search_users.",
+          email_skipped_reason: recipientEmail ? null : "Aucun e-mail destinataire trouv\xE9 pour ce message.",
+          in_app: target.inAppVisible ? {
+            conversation: target.conversationUrl,
+            banner: "AdminReplyBanner si read_by_user=false"
+          } : {
+            conversation: null,
+            banner: null,
+            reason: "R\xE9ponse e-mail uniquement : le compte rattach\xE9 n'est pas le destinataire."
+          },
           confirmation_token: issued?.token ?? null,
           expires_at: issued?.expires_at ?? null,
           confirmation_unavailable_reason: secretReady ? null : CONFIRMATION_SECRET_MISSING
@@ -1005,7 +1145,8 @@ var replySupportMessageTool = defineTool8({
       const verified = await verifyConfirmationToken({
         token: confirmation_token,
         messageId: message_id,
-        content
+        content,
+        recipientEmail: tokenRecipient
       });
       if (!verified.ok) return err2(verified.reason);
       const { closing } = pickClosing(verified.closingIndex);
@@ -1020,17 +1161,17 @@ var replySupportMessageTool = defineTool8({
       if (uErr) return err2(uErr.message);
       if (!updated) return err2("Message introuvable ou droits insuffisants (admin requis)");
       let emailResult = { sent: false };
-      if (identity?.email) {
+      if (recipientEmail) {
         try {
           const { error: mailErr } = await client.functions.invoke("send-transactional-email", {
             body: {
               templateName: "admin-reply",
-              recipientEmail: identity.email,
+              recipientEmail,
               idempotencyKey: `admin-reply-${message_id}-${Date.now()}`,
               templateData: {
-                firstName: identity.first_name || "",
+                firstName: target.firstName,
                 excerpt: content.slice(0, 400),
-                conversationUrl: CONVERSATION_URL
+                conversationUrl: target.conversationUrl
               }
             }
           });
@@ -1039,16 +1180,23 @@ var replySupportMessageTool = defineTool8({
           emailResult = { sent: false, error: e.message };
         }
       } else {
-        emailResult = { sent: false, error: "Aucun e-mail utilisateur trouv\xE9 via search_users." };
+        emailResult = { sent: false, error: "Aucun e-mail destinataire trouv\xE9 pour ce message." };
       }
       const payload = {
         dryRun: false,
         message: withIdentity(updated, identity),
         stored_response: fullResponse,
+        source: target.source,
+        reply_to_email: target.reply_to_email,
+        reply_to_name: target.reply_to_name,
         email: emailResult,
-        in_app: {
-          conversation: CONVERSATION_URL,
+        in_app: target.inAppVisible ? {
+          conversation: target.conversationUrl,
           banner: "AdminReplyBanner si read_by_user=false"
+        } : {
+          conversation: null,
+          banner: null,
+          reason: "R\xE9ponse e-mail uniquement : le compte rattach\xE9 n'est pas le destinataire."
         }
       };
       return {

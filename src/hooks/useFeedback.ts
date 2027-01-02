@@ -1,16 +1,18 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { isFeedbackVisibleToAccount } from "@/lib/support-contact";
 
 export interface Feedback {
   id: string;
-  user_id: string;
+  user_id: string | null;
   message: string;
   image_url: string | null;
   response: string | null;
   responded_at: string | null;
   read_by_user: boolean;
   created_at: string;
+  device_info?: unknown;
 }
 
 export const useFeedback = () => {
@@ -29,7 +31,12 @@ export const useFeedback = () => {
         .order("created_at", { ascending: false });
 
       if (error) throw error;
-      return data as Feedback[];
+      return ((data ?? []) as Feedback[]).filter((row) =>
+        isFeedbackVisibleToAccount({
+          device_info: row.device_info,
+          accountEmail: user.email,
+        }),
+      );
     },
     enabled: !!user,
   });
