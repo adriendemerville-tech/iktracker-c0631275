@@ -30,7 +30,7 @@ export type UserIdentity = {
 
 export type FeedbackRow = {
   id: string;
-  user_id: string;
+  user_id: string | null;
   message: string;
   image_url: string | null;
   response: string | null;
@@ -115,14 +115,21 @@ async function hmacSha256(secret: string, payload: string) {
   return bytesToBase64Url(sig);
 }
 
-function tokenPayload(messageId: string, content: string, closingIndex: number, exp: number) {
-  return `${messageId}|${content}|${closingIndex}|${exp}`;
+function tokenPayload(
+  messageId: string,
+  content: string,
+  closingIndex: number,
+  exp: number,
+  recipientEmail: string,
+) {
+  return `${messageId}|${content}|${closingIndex}|${exp}|${recipientEmail.trim().toLowerCase()}`;
 }
 
 export async function issueConfirmationToken(opts: {
   messageId: string;
   content: string;
   closingIndex: number;
+  recipientEmail: string;
   now?: number;
   secret?: string;
 }) {
@@ -131,7 +138,7 @@ export async function issueConfirmationToken(opts: {
   const exp = (opts.now ?? Date.now()) + TOKEN_TTL_MS;
   const mac = await hmacSha256(
     secret,
-    tokenPayload(opts.messageId, opts.content, opts.closingIndex, exp),
+    tokenPayload(opts.messageId, opts.content, opts.closingIndex, exp, opts.recipientEmail),
   );
   return {
     token: `${exp.toString(36)}.${opts.closingIndex}.${mac.slice(0, 22)}`,
@@ -144,6 +151,7 @@ export async function verifyConfirmationToken(opts: {
   token: string;
   messageId: string;
   content: string;
+  recipientEmail: string;
   now?: number;
   secret?: string;
 }): Promise<{ ok: true; closingIndex: number } | { ok: false; reason: string }> {
@@ -161,11 +169,15 @@ export async function verifyConfirmationToken(opts: {
     messageId: opts.messageId,
     content: opts.content,
     closingIndex,
+    recipientEmail: opts.recipientEmail,
     now: exp - TOKEN_TTL_MS,
     secret,
   });
   if (expected.token !== opts.token) {
-    return { ok: false, reason: "Jeton de confirmation invalide ou contenu modifié." };
+    return {
+      ok: false,
+      reason: "Jeton de confirmation invalide, contenu modifié ou destinataire différent.",
+    };
   }
   return { ok: true, closingIndex };
 }

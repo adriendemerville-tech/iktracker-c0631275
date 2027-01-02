@@ -2,8 +2,14 @@ import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { err, requireAdmin } from "../admin";
 import {
+  contactEmail,
+  emailsMatch,
+  isContactPageMessage,
+  resolveReplyTarget,
+  type ReplyTarget,
+} from "../../support-contact";
+import {
   CONFIRMATION_SECRET_MISSING,
-  CONVERSATION_URL,
   LIST_STATUSES,
   appendAdminReply,
   confirmationSecret,
@@ -33,7 +39,11 @@ type AdminClient =
       : never
     : never;
 
-async function loadIdentity(client: AdminClient, userId: string): Promise<UserIdentity | null> {
+async function loadIdentity(
+  client: AdminClient,
+  userId: string | null | undefined,
+): Promise<UserIdentity | null> {
+  if (!userId) return null;
   const { data } = await client.rpc("search_users", {
     search_term: userId,
     limit_count: 1,
@@ -47,23 +57,43 @@ async function loadIdentity(client: AdminClient, userId: string): Promise<UserId
   };
 }
 
-async function loadIdentities(client: AdminClient, userIds: string[]) {
+async function loadIdentities(client: AdminClient, userIds: Array<string | null | undefined>) {
   const map = new Map<string, UserIdentity>();
   for (const userId of userIds) {
+    if (!userId) continue;
     const identity = await loadIdentity(client, userId);
     if (identity) map.set(userId, identity);
   }
   return map;
 }
 
+function replyTargetFor(row: FeedbackRow, identity?: UserIdentity | null): ReplyTarget {
+  return resolveReplyTarget({
+    user_id: row.user_id,
+    device_info: row.device_info,
+    accountEmail: identity?.email ?? "",
+    accountName: displayName(identity),
+    accountFirstName: identity?.first_name ?? "",
+  });
+}
+
 function withIdentity(row: FeedbackRow, identity?: UserIdentity | null) {
+  const target = replyTargetFor(row, identity);
   return {
     ...row,
     user_first_name: identity?.first_name ?? "",
     user_last_name: identity?.last_name ?? "",
     user_email: identity?.email ?? "",
     user_name: displayName(identity),
+    source: target.source,
+    reply_to_email: target.reply_to_email,
+    reply_to_name: target.reply_to_name,
   };
+}
+
+function isIsolatedContactThread(row: FeedbackRow, identity?: UserIdentity | null) {
+  const target = replyTargetFor(row, identity);
+  return isContactPageMessage(row.device_info) && !target.inAppVisible;
 }
 
 async function fetchFeedbackById(client: AdminClient, id: string) {
@@ -89,7 +119,7 @@ export const listSupportMessagesTool = defineTool({
   name: "list_support_messages",
   title: "Lister les messages support",
   description:
-    "Liste les messages utilisateurs de public.feedback (dashboard admin). Filtres : statut, plage de dates, utilisateur, recherche texte. Limite par défaut 50, max 200. Réservé aux admins.",
+    "Liste les messages utilisateurs de public.feedback (dashboard admin). Chaque message expose source, reply_to_email et reply_to_name (expéditeur réel pour la page Contact). Filtres : statut, plage de dates, utilisateur, recherche texte. Limite par défaut 50, max 200. Réservé aux admins.",
   inputSchema: {
     status: z
       .enum(LIST_STATUSES)
@@ -181,8 +211,12 @@ export const listSupportMessagesTool = defineTool({
         return err(message);
       }
       const rows = (result.data ?? []) as unknown as FeedbackRow[];
-      const identities = await loadIdentities(client, [...new Set(rows.map((r) => r.user_id))]);
-      const messages = rows.map((row) => withIdentity(row, identities.get(row.user_id)));
+      const identities = await loadIdentities(client, [
+        ...new Set(rows.map((r) => r.user_id).filter((id): id is string => Boolean(id))),
+      ]);
+      const messages = rows.map((row) =>
+        withIdentity(row, row.user_id ? identities.get(row.user_id) : null),
+      );
       return {
         content: [{ type: "text", text: JSON.stringify(messages, null, 2) }],
         structuredContent: { messages, count: messages.length },
@@ -197,7 +231,7 @@ export const getSupportThreadTool = defineTool({
   name: "get_support_thread",
   title: "Lire un fil support",
   description:
-    "Retourne le fil complet de la conversation (tous les messages public.feedback de l'utilisateur, comme le dashboard admin), l'identité (nom, e-mail) et les réponses déjà envoyées. Réservé aux admins.",
+    "Retourne le fil de la conversation, l'identité du compte rattaché, source, reply_to_email / reply_to_name (destinataire réel) et les réponses déjà envoyées. Un message Contact dont l'e-mail diffère du compte rattaché n'est pas mélangé au fil de ce compte. Réservé aux admins.",
   inputSchema: {
     message_id: z.string().uuid().describe("Identifiant d'un message du fil (UUID)."),
   },
@@ -211,22 +245,39 @@ export const getSupportThreadTool = defineTool({
       if (found.error) return err(found.error);
       if (!found.row) return err("Message introuvable");
 
-      const loadThread = async (includeStatus: boolean) =>
-        client
+      const identity = await loadIdentity(client, found.row.user_id);
+      const isolatedContact = isIsolatedContactThread(found.row, identity);
+      const isolatedEmail = isolatedContact ? contactEmail(found.row.device_info) : null;
+
+      const loadThread = async (includeStatus: boolean) => {
+        let q = client
           .from("feedback")
           .select(feedbackSelect(includeStatus))
-          .eq("user_id", found.row!.user_id)
           .order("created_at", { ascending: true });
+        if (found.row!.user_id) q = q.eq("user_id", found.row!.user_id);
+        else q = q.eq("id", found.row!.id);
+        return q;
+      };
 
       let thread = await loadThread(found.hasStatus);
       if (thread.error && isMissingStatusColumn(thread.error.message))
         thread = await loadThread(false);
       if (thread.error) return err(thread.error.message);
 
-      const identity = await loadIdentity(client, found.row.user_id);
-      const messages = ((thread.data ?? []) as unknown as FeedbackRow[]).map((row) =>
-        withIdentity(row, identity),
-      );
+      let threadRows = (thread.data ?? []) as unknown as FeedbackRow[];
+      if (isolatedContact) {
+        threadRows = threadRows.filter((row) => {
+          if (!isContactPageMessage(row.device_info)) return false;
+          if (isolatedEmail) return emailsMatch(contactEmail(row.device_info), isolatedEmail);
+          return row.id === found.row!.id;
+        });
+        if (threadRows.length === 0) threadRows = [found.row];
+      } else if (found.row.user_id) {
+        threadRows = threadRows.filter((row) => !isIsolatedContactThread(row, identity));
+      }
+
+      const target = replyTargetFor(found.row, identity);
+      const messages = threadRows.map((row) => withIdentity(row, identity));
       const payload = {
         user: {
           user_id: found.row.user_id,
@@ -235,6 +286,9 @@ export const getSupportThreadTool = defineTool({
           name: displayName(identity),
           email: identity?.email ?? "",
         },
+        source: target.source,
+        reply_to_email: target.reply_to_email,
+        reply_to_name: target.reply_to_name,
         message_id,
         messages,
         replies: messages
@@ -260,7 +314,7 @@ export const replySupportMessageTool = defineTool({
   name: "reply_support_message",
   title: "Répondre à un message support",
   description:
-    "Répond à un message comme le dashboard admin : signature Adrien, enregistrement dans feedback.response, e-mail admin-reply. Par défaut dryRun=true (aperçu + confirmation_token ~10 min). L'envoi réel exige dryRun=false, le jeton et le secret MCP_REPLY_CONFIRMATION_SECRET. Réservé aux admins.",
+    "Répond à un message comme le dashboard admin : signature Adrien, enregistrement dans feedback.response, e-mail admin-reply. Pour un message de la page Contact, le destinataire est device_info.email (reply_to_email), pas l'e-mail du compte user_id. Par défaut dryRun=true (aperçu + confirmation_token ~10 min, lié au destinataire). L'envoi réel exige dryRun=false, le jeton et le secret MCP_REPLY_CONFIRMATION_SECRET. Réservé aux admins.",
   inputSchema: {
     message_id: z.string().uuid().describe("Message auquel répondre (UUID)."),
     response: z.string().min(1).max(4000).describe("Texte de la réponse, avant signature."),
@@ -293,7 +347,11 @@ export const replySupportMessageTool = defineTool({
       }
 
       const identity = await loadIdentity(client, found.row.user_id);
+      const target = replyTargetFor(found.row, identity);
+      if (target.error) return err(target.error);
       const content = response.trim();
+      const recipientEmail = target.reply_to_email;
+      const tokenRecipient = recipientEmail ?? "";
 
       if (preview) {
         const { index, closing } = pickClosing();
@@ -305,22 +363,27 @@ export const replySupportMessageTool = defineTool({
               messageId: message_id,
               content,
               closingIndex: index,
+              recipientEmail: tokenRecipient,
             })
           : null;
-        const email = identity?.email
+        const email = recipientEmail
           ? {
               templateName: "admin-reply",
-              recipientEmail: identity.email,
+              recipientEmail,
+              recipientName: target.reply_to_name,
               templateData: {
-                firstName: identity.first_name || "",
+                firstName: target.firstName,
                 excerpt: content.slice(0, 400),
-                conversationUrl: CONVERSATION_URL,
+                conversationUrl: target.conversationUrl,
               },
             }
           : null;
         const payload = {
           dryRun: true,
           message_id,
+          source: target.source,
+          reply_to_email: target.reply_to_email,
+          reply_to_name: target.reply_to_name,
           user: {
             user_id: found.row.user_id,
             name: displayName(identity),
@@ -335,9 +398,19 @@ export const replySupportMessageTool = defineTool({
             read_by_user: false,
           },
           email,
-          email_skipped_reason: identity?.email
+          email_skipped_reason: recipientEmail
             ? null
-            : "Aucun e-mail utilisateur trouvé via search_users.",
+            : "Aucun e-mail destinataire trouvé pour ce message.",
+          in_app: target.inAppVisible
+            ? {
+                conversation: target.conversationUrl,
+                banner: "AdminReplyBanner si read_by_user=false",
+              }
+            : {
+                conversation: null,
+                banner: null,
+                reason: "Réponse e-mail uniquement : le compte rattaché n'est pas le destinataire.",
+              },
           confirmation_token: issued?.token ?? null,
           expires_at: issued?.expires_at ?? null,
           confirmation_unavailable_reason: secretReady ? null : CONFIRMATION_SECRET_MISSING,
@@ -354,6 +427,7 @@ export const replySupportMessageTool = defineTool({
         token: confirmation_token,
         messageId: message_id,
         content,
+        recipientEmail: tokenRecipient,
       });
       if (!verified.ok) return err(verified.reason);
 
@@ -375,17 +449,17 @@ export const replySupportMessageTool = defineTool({
       if (!updated) return err("Message introuvable ou droits insuffisants (admin requis)");
 
       let emailResult: { sent: boolean; error?: string } = { sent: false };
-      if (identity?.email) {
+      if (recipientEmail) {
         try {
           const { error: mailErr } = await client.functions.invoke("send-transactional-email", {
             body: {
               templateName: "admin-reply",
-              recipientEmail: identity.email,
+              recipientEmail,
               idempotencyKey: `admin-reply-${message_id}-${Date.now()}`,
               templateData: {
-                firstName: identity.first_name || "",
+                firstName: target.firstName,
                 excerpt: content.slice(0, 400),
-                conversationUrl: CONVERSATION_URL,
+                conversationUrl: target.conversationUrl,
               },
             },
           });
@@ -394,18 +468,27 @@ export const replySupportMessageTool = defineTool({
           emailResult = { sent: false, error: (e as Error).message };
         }
       } else {
-        emailResult = { sent: false, error: "Aucun e-mail utilisateur trouvé via search_users." };
+        emailResult = { sent: false, error: "Aucun e-mail destinataire trouvé pour ce message." };
       }
 
       const payload = {
         dryRun: false,
         message: withIdentity(updated as unknown as FeedbackRow, identity),
         stored_response: fullResponse,
+        source: target.source,
+        reply_to_email: target.reply_to_email,
+        reply_to_name: target.reply_to_name,
         email: emailResult,
-        in_app: {
-          conversation: CONVERSATION_URL,
-          banner: "AdminReplyBanner si read_by_user=false",
-        },
+        in_app: target.inAppVisible
+          ? {
+              conversation: target.conversationUrl,
+              banner: "AdminReplyBanner si read_by_user=false",
+            }
+          : {
+              conversation: null,
+              banner: null,
+              reason: "Réponse e-mail uniquement : le compte rattaché n'est pas le destinataire.",
+            },
       };
       return {
         content: [{ type: "text", text: `Réponse enregistrée pour ${message_id}.` }],

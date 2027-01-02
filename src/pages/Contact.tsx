@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { resolveContactUserId } from "@/lib/support-contact";
 import founderImage from "@/assets/founder-adrien-optimized.webp";
 import { Breadcrumb } from "@/components/Breadcrumb";
 
@@ -20,7 +21,7 @@ const PAGE_LASTMOD = getStaticLastModified("/contact");
 const Contact = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", message: "" });
@@ -49,9 +50,14 @@ const Contact = () => {
 
     setLoading(true);
     try {
+      const userId = resolveContactUserId({
+        sessionUserId: user?.id ?? null,
+        sessionEmail: user?.email ?? null,
+        submittedEmail: email,
+      });
       const { error } = await supabase.from("feedback").insert({
         message: `[CONTACT] ${name} (${email})\n\n${message}`,
-        user_id: user?.id || "00000000-0000-0000-0000-000000000000",
+        user_id: userId,
         device_info: { source: "contact_page", name, email },
       });
 
@@ -265,7 +271,7 @@ const Contact = () => {
               <p className="text-xs text-muted-foreground text-right">{form.message.length}/2000</p>
             </div>
 
-            <Button type="submit" className="w-full" disabled={loading}>
+            <Button type="submit" className="w-full" disabled={loading || authLoading}>
               {loading ? (
                 <span className="flex items-center gap-2">
                   <span className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary-foreground" />

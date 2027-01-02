@@ -30,6 +30,14 @@ import {
   parseAdminAccountCount,
   type AdminUserRow,
 } from "@/lib/admin-users";
+import {
+  contactEmail,
+  contactName,
+  conversationKey,
+  isContactConversationKey,
+  isContactPageMessage,
+  resolveReplyTarget,
+} from "@/lib/support-contact";
 
 import {
   ArrowLeft,
@@ -84,38 +92,107 @@ import { lazyRetry } from "@/lib/lazy-retry";
 import { LazyBoundary } from "@/components/LazyBoundary";
 import { AdminAlerts } from "@/components/admin/AdminAlerts";
 // Panneaux admin chargés à la demande (recharts & co hors du bundle initial/SSR)
-const AdminStats = lazyRetry(() => import("@/components/AdminStats").then((m) => ({ default: m.AdminStats })), "AdminStats");
-const AdminCosts = lazyRetry(() => import("@/components/admin/AdminCosts").then((m) => ({ default: m.AdminCosts })), "AdminCosts");
-const AdminAffiliation = lazyRetry(() => import("@/components/admin/AdminAffiliation").then((m) => ({ default: m.AdminAffiliation })), "AdminAffiliation");
-const AdminPartners = lazyRetry(() => import("@/components/admin/AdminPartners").then((m) => ({ default: m.AdminPartners })), "AdminPartners");
-const AdminDocumentation = lazyRetry(() => import("@/components/admin/AdminDocumentation").then((m) => ({ default: m.AdminDocumentation })), "AdminDocumentation");
-const AdminMonitoring = lazyRetry(() => import("@/components/admin/AdminMonitoring").then((m) => ({ default: m.AdminMonitoring })), "AdminMonitoring");
-const AdminBotTest = lazyRetry(() => import("@/components/admin/AdminBotTest").then((m) => ({ default: m.AdminBotTest })), "AdminBotTest");
-const AdminAutopilot = lazyRetry(() => import("@/components/admin/AdminAutopilot").then((m) => ({ default: m.AdminAutopilot })), "AdminAutopilot");
-const UserKPISheet = lazyRetry(() => import("@/components/admin/UserKPISheet").then((m) => ({ default: m.UserKPISheet })), "UserKPISheet");
-const AdminSurveys = lazyRetry(() => import("@/components/admin/AdminSurveys").then((m) => ({ default: m.AdminSurveys })), "AdminSurveys");
-const AdminTourRecovery = lazyRetry(() => import("@/components/admin/AdminTourRecovery").then((m) => ({ default: m.AdminTourRecovery })), "AdminTourRecovery");
-const AdminTourMode = lazyRetry(() => import("@/components/admin/AdminTourMode").then((m) => ({ default: m.AdminTourMode })), "AdminTourMode");
-const AdminApiPartners = lazyRetry(() => import("@/components/admin/AdminApiPartners").then((m) => ({ default: m.AdminApiPartners })), "AdminApiPartners");
-const AdminWavespeed = lazyRetry(() => import("@/components/admin/AdminWavespeed").then((m) => ({ default: m.AdminWavespeed })), "AdminWavespeed");
-const AdminLinkedIn = lazyRetry(() => import("@/components/admin/AdminLinkedIn").then((m) => ({ default: m.AdminLinkedIn })), "AdminLinkedIn");
-const AdminForum = lazyRetry(() => import("@/components/admin/AdminForum").then((m) => ({ default: m.AdminForum })), "AdminForum");
+const AdminStats = lazyRetry(
+  () => import("@/components/AdminStats").then((m) => ({ default: m.AdminStats })),
+  "AdminStats",
+);
+const AdminCosts = lazyRetry(
+  () => import("@/components/admin/AdminCosts").then((m) => ({ default: m.AdminCosts })),
+  "AdminCosts",
+);
+const AdminAffiliation = lazyRetry(
+  () =>
+    import("@/components/admin/AdminAffiliation").then((m) => ({ default: m.AdminAffiliation })),
+  "AdminAffiliation",
+);
+const AdminPartners = lazyRetry(
+  () => import("@/components/admin/AdminPartners").then((m) => ({ default: m.AdminPartners })),
+  "AdminPartners",
+);
+const AdminDocumentation = lazyRetry(
+  () =>
+    import("@/components/admin/AdminDocumentation").then((m) => ({
+      default: m.AdminDocumentation,
+    })),
+  "AdminDocumentation",
+);
+const AdminMonitoring = lazyRetry(
+  () => import("@/components/admin/AdminMonitoring").then((m) => ({ default: m.AdminMonitoring })),
+  "AdminMonitoring",
+);
+const AdminBotTest = lazyRetry(
+  () => import("@/components/admin/AdminBotTest").then((m) => ({ default: m.AdminBotTest })),
+  "AdminBotTest",
+);
+const AdminAutopilot = lazyRetry(
+  () => import("@/components/admin/AdminAutopilot").then((m) => ({ default: m.AdminAutopilot })),
+  "AdminAutopilot",
+);
+const UserKPISheet = lazyRetry(
+  () => import("@/components/admin/UserKPISheet").then((m) => ({ default: m.UserKPISheet })),
+  "UserKPISheet",
+);
+const AdminSurveys = lazyRetry(
+  () => import("@/components/admin/AdminSurveys").then((m) => ({ default: m.AdminSurveys })),
+  "AdminSurveys",
+);
+const AdminTourRecovery = lazyRetry(
+  () =>
+    import("@/components/admin/AdminTourRecovery").then((m) => ({ default: m.AdminTourRecovery })),
+  "AdminTourRecovery",
+);
+const AdminTourMode = lazyRetry(
+  () => import("@/components/admin/AdminTourMode").then((m) => ({ default: m.AdminTourMode })),
+  "AdminTourMode",
+);
+const AdminApiPartners = lazyRetry(
+  () =>
+    import("@/components/admin/AdminApiPartners").then((m) => ({ default: m.AdminApiPartners })),
+  "AdminApiPartners",
+);
+const AdminWavespeed = lazyRetry(
+  () => import("@/components/admin/AdminWavespeed").then((m) => ({ default: m.AdminWavespeed })),
+  "AdminWavespeed",
+);
+const AdminLinkedIn = lazyRetry(
+  () => import("@/components/admin/AdminLinkedIn").then((m) => ({ default: m.AdminLinkedIn })),
+  "AdminLinkedIn",
+);
+const AdminForum = lazyRetry(
+  () => import("@/components/admin/AdminForum").then((m) => ({ default: m.AdminForum })),
+  "AdminForum",
+);
 const AdminReviews = lazyRetry(() => import("@/components/admin/AdminReviews"), "AdminReviews");
-const AdminContentFreshness = lazyRetry(() => import("@/components/admin/AdminContentFreshness").then((m) => ({ default: m.AdminContentFreshness })), "AdminContentFreshness");
-const AdminGitHubActions = lazyRetry(() => import("@/components/admin/AdminGitHubActions").then((m) => ({ default: m.AdminGitHubActions })), "AdminGitHubActions");
+const AdminContentFreshness = lazyRetry(
+  () =>
+    import("@/components/admin/AdminContentFreshness").then((m) => ({
+      default: m.AdminContentFreshness,
+    })),
+  "AdminContentFreshness",
+);
+const AdminGitHubActions = lazyRetry(
+  () =>
+    import("@/components/admin/AdminGitHubActions").then((m) => ({
+      default: m.AdminGitHubActions,
+    })),
+  "AdminGitHubActions",
+);
 
 interface DeviceInfo {
-  platform: string;
-  os: string;
-  browser: string;
-  browser_version: string;
-  device: string | null;
-  user_agent: string;
+  platform?: string;
+  os?: string;
+  browser?: string;
+  browser_version?: string;
+  device?: string | null;
+  user_agent?: string;
+  source?: string;
+  name?: string;
+  email?: string;
 }
 
 interface Feedback {
   id: string;
-  user_id: string;
+  user_id: string | null;
   message: string;
   image_url: string | null;
   response: string | null;
@@ -148,7 +225,6 @@ interface UserWithRole {
 const SEEN_FEEDBACK_KEY = "ik_admin_seen_feedback_ids";
 
 const Admin = () => {
-
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, loading: authLoading } = useAuth();
@@ -182,7 +258,6 @@ const Admin = () => {
     }
   }, []);
 
-
   // Unresolved critical errors count for header alert
   const { data: unresolvedErrors = 0 } = useQuery({
     queryKey: ["admin-unresolved-errors-count"],
@@ -214,7 +289,7 @@ const Admin = () => {
         message: adminMessageText.trim(),
         response: null,
         is_admin_message: true,
-      } as any);
+      });
       if (error) throw error;
     },
     onSuccess: () => {
@@ -228,8 +303,9 @@ const Admin = () => {
   });
 
   const deleteConversation = useMutation({
-    mutationFn: async (userId: string) => {
-      const { error } = await supabase.from("feedback").delete().eq("user_id", userId);
+    mutationFn: async (messageIds: string[]) => {
+      if (messageIds.length === 0) return;
+      const { error } = await supabase.from("feedback").delete().in("id", messageIds);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -263,7 +339,7 @@ const Admin = () => {
     queryKey: ["admin-feedbacks"],
     queryFn: async () => {
       // Cleanup phone numbers older than 7 days
-      await supabase.rpc("cleanup_old_phone_numbers" as any);
+      await supabase.rpc("cleanup_old_phone_numbers");
 
       const { data: feedbackData, error } = await supabase
         .from("feedback")
@@ -273,7 +349,7 @@ const Admin = () => {
       if (error) throw error;
 
       // Get unique user IDs from feedbacks
-      const userIds = [...new Set(feedbackData.map((f) => f.user_id))];
+      const userIds = [...new Set(feedbackData.map((f) => f.user_id).filter(Boolean))] as string[];
 
       // Fetch user info for all feedback users
       const userInfoMap = new Map<
@@ -298,11 +374,11 @@ const Admin = () => {
       // Merge user info into feedbacks
       return feedbackData.map((f) => ({
         ...f,
-        phone_number: (f as any).phone_number || null,
-        device_info: (f as any).device_info as DeviceInfo | null,
-        user_first_name: userInfoMap.get(f.user_id)?.first_name,
-        user_last_name: userInfoMap.get(f.user_id)?.last_name,
-        user_email: userInfoMap.get(f.user_id)?.email,
+        phone_number: f.phone_number || null,
+        device_info: f.device_info as DeviceInfo | null,
+        user_first_name: f.user_id ? userInfoMap.get(f.user_id)?.first_name : undefined,
+        user_last_name: f.user_id ? userInfoMap.get(f.user_id)?.last_name : undefined,
+        user_email: f.user_id ? userInfoMap.get(f.user_id)?.email : undefined,
       })) as Feedback[];
     },
     enabled: isAdmin,
@@ -322,14 +398,13 @@ const Admin = () => {
     staleTime: 60_000,
   });
 
-
   const { data: userRoles = [], isLoading: rolesLoading } = useQuery({
     queryKey: ["admin-user-roles"],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("user_roles")
         .select("*")
-        .in("role", ["admin", "viewer"] as any[]);
+        .in("role", ["admin", "viewer"]);
 
       if (error) throw error;
       return data;
@@ -458,18 +533,23 @@ const Admin = () => {
   // Respond to feedback mutation
   const respondMutation = useMutation({
     mutationFn: async ({
-      feedbackId,
+      feedback,
       response,
       existingResponse,
-      userEmail,
-      userFirstName,
     }: {
-      feedbackId: string;
+      feedback: Feedback;
       response: string;
       existingResponse: string | null;
-      userEmail?: string;
-      userFirstName?: string;
     }) => {
+      const target = resolveReplyTarget({
+        user_id: feedback.user_id,
+        device_info: feedback.device_info,
+        accountEmail: feedback.user_email,
+        accountName: `${feedback.user_first_name || ""} ${feedback.user_last_name || ""}`.trim(),
+        accountFirstName: feedback.user_first_name,
+      });
+      if (target.error) throw new Error(target.error);
+
       const signedResponse = `${response}\n\n${getRandomClosing()},\nAdrien.`;
       const fullResponse = existingResponse
         ? `${existingResponse}\n\n---\n\n${signedResponse}`
@@ -482,22 +562,22 @@ const Admin = () => {
           responded_at: new Date().toISOString(),
           read_by_user: false,
         })
-        .eq("id", feedbackId);
+        .eq("id", feedback.id);
 
       if (error) throw error;
 
       // Notification e-mail (non bloquante)
-      if (userEmail) {
+      if (target.reply_to_email) {
         try {
           await supabase.functions.invoke("send-transactional-email", {
             body: {
               templateName: "admin-reply",
-              recipientEmail: userEmail,
-              idempotencyKey: `admin-reply-${feedbackId}-${Date.now()}`,
+              recipientEmail: target.reply_to_email,
+              idempotencyKey: `admin-reply-${feedback.id}-${Date.now()}`,
               templateData: {
-                firstName: userFirstName || "",
+                firstName: target.firstName,
                 excerpt: response.trim().slice(0, 400),
-                conversationUrl: "https://iktracker.fr/app/messages",
+                conversationUrl: target.conversationUrl,
               },
             },
           });
@@ -513,9 +593,10 @@ const Admin = () => {
         description: "L'utilisateur sera notifié de votre réponse",
       });
       setResponseText("");
+      setAdminMessageText("");
       setSelectedFeedback(null);
     },
-    onError: (error: any) => {
+    onError: (error: Error) => {
       toast({
         title: "Erreur",
         description: error.message || "Impossible d'envoyer la réponse",
@@ -532,9 +613,9 @@ const Admin = () => {
         .from("user_roles")
         .delete()
         .eq("user_id", userId)
-        .in("role", ["admin", "viewer"] as any[]);
+        .in("role", ["admin", "viewer"]);
 
-      const { error } = await supabase.from("user_roles").insert({ user_id: userId, role } as any);
+      const { error } = await supabase.from("user_roles").insert({ user_id: userId, role });
 
       if (error) throw error;
     },
@@ -546,7 +627,7 @@ const Admin = () => {
       });
       setNewAdminId("");
     },
-    onError: (error: any) => {
+    onError: (error: Error) => {
       toast({
         title: "Erreur",
         description: error.message || "Impossible d'attribuer le rôle",
@@ -562,7 +643,7 @@ const Admin = () => {
         .from("user_roles")
         .delete()
         .eq("user_id", userId)
-        .in("role", ["admin", "viewer"] as any[]);
+        .in("role", ["admin", "viewer"]);
 
       if (error) throw error;
     },
@@ -573,7 +654,7 @@ const Admin = () => {
         description: "Le rôle a été retiré",
       });
     },
-    onError: (error: any) => {
+    onError: (error: Error) => {
       toast({
         title: "Erreur",
         description: error.message || "Impossible de retirer le rôle",
@@ -582,14 +663,12 @@ const Admin = () => {
     },
   });
 
-  const handleRespond = (feedbackToRespond: Feedback) => {
-    if (!responseText.trim()) return;
+  const handleRespond = (feedbackToRespond: Feedback, text = responseText) => {
+    if (!text.trim()) return;
     respondMutation.mutate({
-      feedbackId: feedbackToRespond.id,
-      response: responseText.trim(),
+      feedback: feedbackToRespond,
+      response: text.trim(),
       existingResponse: feedbackToRespond.response || null,
-      userEmail: feedbackToRespond.user_email,
-      userFirstName: feedbackToRespond.user_first_name,
     });
   };
 
@@ -605,13 +684,18 @@ const Admin = () => {
     totalCount: number;
   }
 
-
   const conversations: ConversationGroup[] = (() => {
     const grouped = new Map<string, Feedback[]>();
     for (const f of feedbacks) {
-      const existing = grouped.get(f.user_id) || [];
+      const key = conversationKey({
+        id: f.id,
+        user_id: f.user_id,
+        device_info: f.device_info,
+        accountEmail: f.user_email,
+      });
+      const existing = grouped.get(key) || [];
       existing.push(f);
-      grouped.set(f.user_id, existing);
+      grouped.set(key, existing);
     }
 
     return Array.from(grouped.entries())
@@ -620,14 +704,18 @@ const Admin = () => {
           (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
         );
         const latest = sorted[sorted.length - 1];
-        const name =
-          latest.user_first_name || latest.user_last_name
+        const contactThread = isContactConversationKey(userId);
+        const name = contactThread
+          ? contactName(latest.device_info) || ""
+          : latest.user_first_name || latest.user_last_name
             ? `${latest.user_first_name || ""} ${latest.user_last_name || ""}`.trim()
             : "";
         return {
           userId,
           userName: name,
-          userEmail: latest.user_email || userId.slice(0, 8) + "...",
+          userEmail: contactThread
+            ? contactEmail(latest.device_info) || "e-mail contact manquant"
+            : latest.user_email || userId.slice(0, 8) + "...",
           messages: sorted,
           lastMessageAt: latest.created_at,
           // Badge rouge uniquement si le dernier message de la conversation est
@@ -659,7 +747,6 @@ const Admin = () => {
       /* stockage indisponible */
     }
   };
-
 
   const selectedConversation =
     conversations.find((c) => c.userId === selectedConversationUserId) || null;
@@ -725,7 +812,9 @@ const Admin = () => {
   const adminCount = userRoles.length;
 
   return (
-    <>      <div className="min-h-screen bg-background cursor-default">
+    <>
+      {" "}
+      <div className="min-h-screen bg-background cursor-default">
         {/* Header */}
         <header className="bg-gradient-primary text-primary-foreground px-4 pt-4 pb-3 rounded-b-[2rem]">
           <div className="max-w-[1600px] mx-auto">
@@ -807,529 +896,660 @@ const Admin = () => {
 
         <main className="max-w-[1600px] mx-auto p-4">
           <AdminAlerts />
-          <LazyBoundary label="Panneau admin" fallback={<div className="p-6"><Skeleton className="h-64 w-full" /></div>}>
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-            <TabsList className="inline-flex h-auto min-h-10 w-full flex-nowrap items-center justify-start gap-1 overflow-x-auto mb-4 [&>*]:min-w-fit [&>*]:shrink-0">
-              <TabsTrigger value="stats" className="flex items-center gap-1 text-xs sm:text-sm">
-                <BarChart3 className="w-4 h-4" />
-                <span className="hidden sm:inline">Stats</span>
-              </TabsTrigger>
-              <TabsTrigger value="feedbacks" className="flex items-center gap-1 text-xs sm:text-sm">
-                <MessageSquare className="w-4 h-4" />
-                <span className="hidden sm:inline">Avis</span> ({userFeedbacks.length})
-                {unseenConversations > 0 && (
-                  <span
-                    aria-label={`${unseenConversations} nouveau(x) message(s)`}
-                    className="ml-1 inline-block h-2.5 w-2.5 rounded-full bg-destructive"
-                  />
-                )}
-
-              </TabsTrigger>
-              {adminRole !== "viewer" && (
-                <TabsTrigger value="users" className="flex items-center gap-1 text-xs sm:text-sm">
-                  <Users className="w-4 h-4" />
-                  <span className="hidden sm:inline">Utilisateurs</span>
-                </TabsTrigger>
-              )}
-              <TabsTrigger value="costs" className="flex items-center gap-1 text-xs sm:text-sm">
-                <Euro className="w-4 h-4" />
-                <span className="hidden sm:inline">Finances</span>
-              </TabsTrigger>
-              <TabsTrigger
-                value="monitoring"
-                className="flex items-center gap-1 text-xs sm:text-sm"
-              >
-                <Activity className="w-4 h-4" />
-                <span className="hidden sm:inline">Backend</span>
-              </TabsTrigger>
-              <TabsTrigger value="autopilot" className="flex items-center gap-1 text-xs sm:text-sm">
-                <Zap className="w-4 h-4" />
-                <span className="hidden sm:inline">Autopilot</span>
-              </TabsTrigger>
-              <TabsTrigger value="freshness" className="flex items-center gap-1 text-xs sm:text-sm">
-                <Sparkles className="w-4 h-4" />
-                <span className="hidden sm:inline">Fraîcheur</span>
-              </TabsTrigger>
-              <TabsTrigger
-                value="tour-recovery"
-                className="flex items-center gap-1 text-xs sm:text-sm"
-              >
-                <Car className="w-4 h-4" />
-                <span className="hidden sm:inline">Tournée</span>
-              </TabsTrigger>
-              <TabsTrigger
-                value="api-partners"
-                className="flex items-center gap-1 text-xs sm:text-sm"
-              >
-                <Key className="w-4 h-4" />
-                <span className="hidden sm:inline">API</span>
-              </TabsTrigger>
-              <TabsTrigger value="forum" className="flex items-center gap-1 text-xs sm:text-sm">
-                <MessagesSquare className="w-4 h-4" />
-                <span className="hidden sm:inline">Forum</span>
-              </TabsTrigger>
-              <TabsTrigger value="reviews" className="flex items-center gap-1 text-xs sm:text-sm">
-                <Star className="w-4 h-4" />
-                <span className="hidden sm:inline">Avis publics</span>
-              </TabsTrigger>
-              {adminRole !== "viewer" && (
-                <TabsTrigger value="surveys" className="flex items-center gap-1 text-xs sm:text-sm">
+          <LazyBoundary
+            label="Panneau admin"
+            fallback={
+              <div className="p-6">
+                <Skeleton className="h-64 w-full" />
+              </div>
+            }
+          >
+            <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+              <TabsList className="inline-flex h-auto min-h-10 w-full flex-nowrap items-center justify-start gap-1 overflow-x-auto mb-4 [&>*]:min-w-fit [&>*]:shrink-0">
+                <TabsTrigger value="stats" className="flex items-center gap-1 text-xs sm:text-sm">
                   <BarChart3 className="w-4 h-4" />
-                  <span className="hidden sm:inline">Surveys</span>
+                  <span className="hidden sm:inline">Stats</span>
                 </TabsTrigger>
-              )}
-              {adminRole !== "viewer" && (
-                <TabsTrigger value="docs" className="flex items-center gap-1 text-xs sm:text-sm">
-                  <BookOpen className="w-4 h-4" />
-                  <span className="hidden sm:inline">Docs</span>
-                </TabsTrigger>
-              )}
-              {adminRole !== "viewer" && (
                 <TabsTrigger
-                  value="wavespeed"
+                  value="feedbacks"
+                  className="flex items-center gap-1 text-xs sm:text-sm"
+                >
+                  <MessageSquare className="w-4 h-4" />
+                  <span className="hidden sm:inline">Avis</span> ({userFeedbacks.length})
+                  {unseenConversations > 0 && (
+                    <span
+                      aria-label={`${unseenConversations} nouveau(x) message(s)`}
+                      className="ml-1 inline-block h-2.5 w-2.5 rounded-full bg-destructive"
+                    />
+                  )}
+                </TabsTrigger>
+                {adminRole !== "viewer" && (
+                  <TabsTrigger value="users" className="flex items-center gap-1 text-xs sm:text-sm">
+                    <Users className="w-4 h-4" />
+                    <span className="hidden sm:inline">Utilisateurs</span>
+                  </TabsTrigger>
+                )}
+                <TabsTrigger value="costs" className="flex items-center gap-1 text-xs sm:text-sm">
+                  <Euro className="w-4 h-4" />
+                  <span className="hidden sm:inline">Finances</span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="monitoring"
+                  className="flex items-center gap-1 text-xs sm:text-sm"
+                >
+                  <Activity className="w-4 h-4" />
+                  <span className="hidden sm:inline">Backend</span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="autopilot"
+                  className="flex items-center gap-1 text-xs sm:text-sm"
+                >
+                  <Zap className="w-4 h-4" />
+                  <span className="hidden sm:inline">Autopilot</span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="freshness"
                   className="flex items-center gap-1 text-xs sm:text-sm"
                 >
                   <Sparkles className="w-4 h-4" />
-                  <span className="hidden sm:inline">Wavespeed</span>
+                  <span className="hidden sm:inline">Fraîcheur</span>
                 </TabsTrigger>
-              )}
-              {adminRole !== "viewer" && (
                 <TabsTrigger
-                  value="linkedin"
+                  value="tour-recovery"
                   className="flex items-center gap-1 text-xs sm:text-sm"
                 >
-                  <Send className="w-4 h-4" />
-                  <span className="hidden sm:inline">LinkedIn</span>
+                  <Car className="w-4 h-4" />
+                  <span className="hidden sm:inline">Tournée</span>
                 </TabsTrigger>
-              )}
-              {adminRole !== "viewer" && (
-                <TabsTrigger value="github" className="flex items-center gap-1 text-xs sm:text-sm">
-                  <Github className="w-4 h-4" />
-                  <span className="hidden sm:inline">GitHub</span>
+                <TabsTrigger
+                  value="api-partners"
+                  className="flex items-center gap-1 text-xs sm:text-sm"
+                >
+                  <Key className="w-4 h-4" />
+                  <span className="hidden sm:inline">API</span>
                 </TabsTrigger>
-              )}
-            </TabsList>
+                <TabsTrigger value="forum" className="flex items-center gap-1 text-xs sm:text-sm">
+                  <MessagesSquare className="w-4 h-4" />
+                  <span className="hidden sm:inline">Forum</span>
+                </TabsTrigger>
+                <TabsTrigger value="reviews" className="flex items-center gap-1 text-xs sm:text-sm">
+                  <Star className="w-4 h-4" />
+                  <span className="hidden sm:inline">Avis publics</span>
+                </TabsTrigger>
+                {adminRole !== "viewer" && (
+                  <TabsTrigger
+                    value="surveys"
+                    className="flex items-center gap-1 text-xs sm:text-sm"
+                  >
+                    <BarChart3 className="w-4 h-4" />
+                    <span className="hidden sm:inline">Surveys</span>
+                  </TabsTrigger>
+                )}
+                {adminRole !== "viewer" && (
+                  <TabsTrigger value="docs" className="flex items-center gap-1 text-xs sm:text-sm">
+                    <BookOpen className="w-4 h-4" />
+                    <span className="hidden sm:inline">Docs</span>
+                  </TabsTrigger>
+                )}
+                {adminRole !== "viewer" && (
+                  <TabsTrigger
+                    value="wavespeed"
+                    className="flex items-center gap-1 text-xs sm:text-sm"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span className="hidden sm:inline">Wavespeed</span>
+                  </TabsTrigger>
+                )}
+                {adminRole !== "viewer" && (
+                  <TabsTrigger
+                    value="linkedin"
+                    className="flex items-center gap-1 text-xs sm:text-sm"
+                  >
+                    <Send className="w-4 h-4" />
+                    <span className="hidden sm:inline">LinkedIn</span>
+                  </TabsTrigger>
+                )}
+                {adminRole !== "viewer" && (
+                  <TabsTrigger
+                    value="github"
+                    className="flex items-center gap-1 text-xs sm:text-sm"
+                  >
+                    <Github className="w-4 h-4" />
+                    <span className="hidden sm:inline">GitHub</span>
+                  </TabsTrigger>
+                )}
+              </TabsList>
 
-            {/* Stats Tab */}
-            <TabsContent value="stats">
-              <AdminStats />
-            </TabsContent>
+              {/* Stats Tab */}
+              <TabsContent value="stats">
+                <AdminStats />
+              </TabsContent>
 
-            {/* Feedbacks Tab */}
-            <TabsContent value="feedbacks" className="space-y-4">
-              {feedbacksLoading ? (
-                <div className="space-y-4">
-                  {[1, 2, 3].map((i) => (
-                    <Skeleton key={i} className="h-32 w-full" />
-                  ))}
-                </div>
-              ) : feedbacks.length === 0 ? (
-                <Card>
-                  <CardContent className="pt-6 text-center">
-                    <MessageSquare className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-                    <p className="text-muted-foreground">Aucun avis pour le moment</p>
-                  </CardContent>
-                </Card>
-              ) : (
-                <div className="grid gap-4 md:grid-cols-2">
-                  {/* Conversation List - grouped by user */}
-                  <Card className="md:col-span-1">
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-lg flex items-center gap-2">
-                        <MessageSquare className="w-5 h-5" />
-                        Conversations ({conversations.length})
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="p-0">
-                      <ScrollArea className="h-[500px]">
-                        <div className="space-y-1 p-4 pt-0">
-                          {conversations.map((convo) => (
-                            <div
-                              key={convo.userId}
-                              onClick={() => {
-                                setSelectedConversationUserId(convo.userId);
-                                markConversationSeen(convo.lastMessageId);
-
-                                setSelectedFeedback(null);
-                                setResponseText("");
-                              }}
-                              className={`group relative p-3 rounded-lg border cursor-pointer transition-colors ${
-                                selectedConversationUserId === convo.userId
-                                  ? "border-primary bg-primary/5"
-                                  : "hover:bg-muted/50"
-                              }`}
-                            >
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setConvoToDelete(convo.userId);
-                                }}
-                                className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
-                                title="Supprimer la conversation"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                              <div className="flex items-start justify-between gap-2 mb-1.5 pr-6">
-                                <div className="flex items-center gap-2 min-w-0 flex-1">
-                                  <User className="w-4 h-4 text-muted-foreground shrink-0" />
-                                  <div className="min-w-0">
-                                    <span className="text-sm font-medium block truncate">
-                                      {convo.userName || convo.userEmail}
-                                    </span>
-                                    {convo.userName && (
-                                      <span className="text-[11px] text-muted-foreground truncate block">
-                                        {convo.userEmail}
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  {convo.totalCount > 1 && (
-                                    <Badge variant="secondary" className="text-[10px] h-5">
-                                      {convo.totalCount} msg
-                                    </Badge>
-                                  )}
-                                  {convo.unrespondedCount > 0 ? (
-                                    <Badge variant="destructive" className="text-[10px] h-5">
-                                      {convo.unrespondedCount}
-                                    </Badge>
-                                  ) : (
-                                    <Badge
-                                      variant="outline"
-                                      className="text-green-600 border-green-600 text-[10px] h-5"
-                                    >
-                                      <CheckCircle2 className="w-3 h-3" />
-                                    </Badge>
-                                  )}
-                                </div>
-                              </div>
-                              <p className="text-sm text-muted-foreground line-clamp-1">
-                                {convo.messages[convo.messages.length - 1].message}
-                              </p>
-                              <div className="flex items-center gap-2 mt-1.5 text-xs text-muted-foreground">
-                                <Clock className="w-3 h-3" />
-                                {format(new Date(convo.lastMessageAt), "dd MMM yyyy HH:mm", {
-                                  locale: fr,
-                                })}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </ScrollArea>
+              {/* Feedbacks Tab */}
+              <TabsContent value="feedbacks" className="space-y-4">
+                {feedbacksLoading ? (
+                  <div className="space-y-4">
+                    {[1, 2, 3].map((i) => (
+                      <Skeleton key={i} className="h-32 w-full" />
+                    ))}
+                  </div>
+                ) : feedbacks.length === 0 ? (
+                  <Card>
+                    <CardContent className="pt-6 text-center">
+                      <MessageSquare className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
+                      <p className="text-muted-foreground">Aucun avis pour le moment</p>
                     </CardContent>
                   </Card>
+                ) : (
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {/* Conversation List - grouped by user */}
+                    <Card className="md:col-span-1">
+                      <CardHeader className="pb-3">
+                        <CardTitle className="text-lg flex items-center gap-2">
+                          <MessageSquare className="w-5 h-5" />
+                          Conversations ({conversations.length})
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="p-0">
+                        <ScrollArea className="h-[500px]">
+                          <div className="space-y-1 p-4 pt-0">
+                            {conversations.map((convo) => (
+                              <div
+                                key={convo.userId}
+                                onClick={() => {
+                                  setSelectedConversationUserId(convo.userId);
+                                  markConversationSeen(convo.lastMessageId);
 
-                  {/* Conversation Thread Panel */}
-                  <Card className="md:col-span-1">
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-lg">
-                        {selectedConversation
-                          ? `Conversation avec ${selectedConversation.userName || selectedConversation.userEmail}`
-                          : "Détail & Réponse"}
-                      </CardTitle>
-                      <CardDescription>
-                        {selectedConversation
-                          ? `${selectedConversation.totalCount} message${selectedConversation.totalCount > 1 ? "s" : ""}`
-                          : "Sélectionnez une conversation"}
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                      {selectedConversation ? (
-                        <ScrollArea className="h-[440px]">
-                          <div className="space-y-4 pr-2">
-                            {selectedConversation.messages.map((msg, idx) => (
-                              <div key={msg.id} className="space-y-2">
-                                {/* Message bubble */}
-                                <div
-                                  className={`rounded-lg p-3 ${msg.is_admin_message ? "bg-primary/10 ml-4 border-l-2 border-primary" : "bg-muted/50"}`}
+                                  setSelectedFeedback(null);
+                                  setResponseText("");
+                                }}
+                                className={`group relative p-3 rounded-lg border cursor-pointer transition-colors ${
+                                  selectedConversationUserId === convo.userId
+                                    ? "border-primary bg-primary/5"
+                                    : "hover:bg-muted/50"
+                                }`}
+                              >
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConvoToDelete(convo.userId);
+                                  }}
+                                  className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
+                                  title="Supprimer la conversation"
                                 >
-                                  <div className="flex items-center justify-between mb-1.5">
-                                    <p
-                                      className={`text-xs font-medium flex items-center gap-1 ${msg.is_admin_message ? "text-primary" : "text-muted-foreground"}`}
-                                    >
-                                      <User className="w-3 h-3" />
-                                      {msg.is_admin_message
-                                        ? "Admin"
-                                        : `${msg.user_first_name || ""} ${msg.user_last_name || ""}`.trim() ||
-                                          "Utilisateur"}
-                                    </p>
-                                    <p className="text-[11px] text-muted-foreground flex items-center gap-1">
-                                      <Clock className="w-3 h-3" />
-                                      {format(new Date(msg.created_at), "dd MMM yyyy HH:mm", {
-                                        locale: fr,
-                                      })}
-                                    </p>
-                                  </div>
-                                  <p className="text-sm whitespace-pre-wrap">{msg.message}</p>
-
-                                  {msg.phone_number && (
-                                    <div className="mt-2 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 rounded p-2">
-                                      <p className="text-xs font-medium text-green-700 dark:text-green-400">
-                                        📞 {msg.phone_number}
-                                      </p>
-                                    </div>
-                                  )}
-
-                                  {msg.image_url && (
-                                    <a
-                                      href={msg.image_url}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="block mt-2"
-                                    >
-                                      <img
-                                        src={msg.image_url}
-                                        alt="Capture d'écran jointe au message de feedback"
-                                        className="max-h-32 rounded border hover:opacity-90 transition-opacity"
-                                      />
-                                    </a>
-                                  )}
-
-                                  {msg.device_info && (
-                                    <div className="mt-2 flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                                      {msg.device_info.platform === "mobile" ? (
-                                        <Smartphone className="w-3 h-3" />
-                                      ) : (
-                                        <Monitor className="w-3 h-3" />
-                                      )}
-                                      <span>
-                                        {msg.device_info.os} · {msg.device_info.browser}
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                                <div className="flex items-start justify-between gap-2 mb-1.5 pr-6">
+                                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                                    <User className="w-4 h-4 text-muted-foreground shrink-0" />
+                                    <div className="min-w-0">
+                                      <span className="text-sm font-medium block truncate">
+                                        {convo.userName || convo.userEmail}
                                       </span>
+                                      {convo.userName && (
+                                        <span className="text-[11px] text-muted-foreground truncate block">
+                                          {convo.userEmail}
+                                        </span>
+                                      )}
                                     </div>
-                                  )}
-                                </div>
-
-                                {/* Admin response(s) */}
-                                {msg.response && (
-                                  <div className="bg-primary/10 rounded-lg p-3 ml-4 border-l-2 border-primary">
-                                    <p className="text-[11px] text-primary font-medium mb-1">
-                                      Réponse admin
-                                    </p>
-                                    <p className="text-sm whitespace-pre-wrap">{msg.response}</p>
-                                    {msg.responded_at && (
-                                      <p className="text-[10px] text-muted-foreground mt-1.5">
-                                        {format(new Date(msg.responded_at), "dd MMM yyyy à HH:mm", {
-                                          locale: fr,
-                                        })}
-                                      </p>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    {convo.totalCount > 1 && (
+                                      <Badge variant="secondary" className="text-[10px] h-5">
+                                        {convo.totalCount} msg
+                                      </Badge>
+                                    )}
+                                    {convo.unrespondedCount > 0 ? (
+                                      <Badge variant="destructive" className="text-[10px] h-5">
+                                        {convo.unrespondedCount}
+                                      </Badge>
+                                    ) : (
+                                      <Badge
+                                        variant="outline"
+                                        className="text-green-600 border-green-600 text-[10px] h-5"
+                                      >
+                                        <CheckCircle2 className="w-3 h-3" />
+                                      </Badge>
                                     )}
                                   </div>
-                                )}
-
-                                {/* Separator between messages */}
-                                {idx < selectedConversation.messages.length - 1 && (
-                                  <div className="border-t border-dashed my-2" />
-                                )}
+                                </div>
+                                <p className="text-sm text-muted-foreground line-clamp-1">
+                                  {convo.messages[convo.messages.length - 1].message}
+                                </p>
+                                <div className="flex items-center gap-2 mt-1.5 text-xs text-muted-foreground">
+                                  <Clock className="w-3 h-3" />
+                                  {format(new Date(convo.lastMessageAt), "dd MMM yyyy HH:mm", {
+                                    locale: fr,
+                                  })}
+                                </div>
                               </div>
                             ))}
                           </div>
                         </ScrollArea>
-                      ) : (
-                        <div className="text-center py-12 text-muted-foreground">
-                          <MessageSquare className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                          <p>Sélectionnez une conversation</p>
-                        </div>
-                      )}
-                      {selectedConversationUserId && (
-                        <div className="border-t mt-3 pt-3">
-                          <div className="flex gap-2">
-                            <Textarea
-                              ref={adminMessageRef}
-                              placeholder="Envoyer un message..."
-                              value={adminMessageText}
-                              onChange={(e) => setAdminMessageText(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter" && !e.shiftKey && adminMessageText.trim()) {
-                                  e.preventDefault();
-                                  sendAdminMessage.mutate(selectedConversationUserId);
-                                }
-                              }}
-                              rows={1}
-                              className="flex-1 text-sm min-h-[40px] max-h-[200px] resize-none overflow-y-auto"
-                            />
-                            <Button
-                              size="icon"
-                              onClick={() => sendAdminMessage.mutate(selectedConversationUserId)}
-                              disabled={!adminMessageText.trim() || sendAdminMessage.isPending}
-                            >
-                              {sendAdminMessage.isPending ? (
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                              ) : (
-                                <Send className="w-4 h-4" />
-                              )}
-                            </Button>
-                          </div>
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
-                </div>
-              )}
-            </TabsContent>
+                      </CardContent>
+                    </Card>
 
-            {/* Users Tab */}
-            <TabsContent value="users" className="space-y-4">
-              {/* Add new admin */}
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <UserPlus className="w-5 h-5" />
-                    Ajouter un administrateur
-                  </CardTitle>
-                  <CardDescription>
-                    Entrez l'ID utilisateur pour lui donner les droits admin
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="flex gap-2">
-                    <Input
-                      placeholder="UUID de l'utilisateur (ex: 7858d450-74c5-4403-...)"
-                      value={newAdminId}
-                      onChange={(e) => setNewAdminId(e.target.value)}
-                      className="flex-1 font-mono text-sm"
-                    />
-                    <Button
-                      onClick={handleAddAdmin}
-                      disabled={!newAdminId.trim() || addAdminMutation.isPending}
-                    >
-                      {addAdminMutation.isPending ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Crown className="w-4 h-4" />
-                      )}
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Search users */}
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <Users className="w-5 h-5" />
-                    Liste des utilisateurs
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="flex gap-2 mb-2">
-                    <div className="relative flex-1">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                      <Input
-                        placeholder="Rechercher par prénom, nom ou e-mail..."
-                        value={userSearch}
-                        onChange={(e) => setUserSearch(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            setDebouncedSearch(userSearch);
-                          }
-                        }}
-                        className="pl-10"
-                      />
-                    </div>
-                    <Button
-                      type="button"
-                      onClick={() => setDebouncedSearch(userSearch)}
-                      variant="outline"
-                    >
-                      <Search className="w-4 h-4" />
-                    </Button>
-                  </div>
-                  <p className="text-xs text-muted-foreground mb-4">
-                    La recherche par nom ou e-mail porte sur tous les comptes.
-                  </p>
-
-                  {usersLoading || rolesLoading ? (
-                    <div className="space-y-2">
-                      {[1, 2, 3].map((i) => (
-                        <Skeleton key={i} className="h-16 w-full" />
-                      ))}
-                    </div>
-                  ) : usersError && !userSearchResult ? (
-                    <p className="text-center py-8 text-sm text-destructive">
-                      Impossible de charger les comptes.
-                    </p>
-                  ) : filteredUsers.length === 0 ? (
-                    <div className="text-center py-8 text-muted-foreground">
-                      <Users className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                      <p>Aucun utilisateur trouvé</p>
-                    </div>
-                  ) : (
-                    <ScrollArea
-                      key={`${debouncedSearch}-${effectiveUserPage}`}
-                      className={`h-[400px] ${usersArePlaceholder ? "opacity-70" : ""}`}
-                    >
-                      <div className="space-y-2">
-                        {filteredUsers.map((u) => (
-                          <div
-                            key={u.user_id}
-                            className="flex items-center justify-between p-3 rounded-lg border bg-card hover:bg-muted/50 cursor-pointer transition-colors"
-                            onClick={() => {
-                              setSelectedUser(u);
-                              setUserSheetOpen(true);
-                            }}
-                          >
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2">
-                                <User className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-                                <span className="text-sm font-medium truncate">
-                                  {u.first_name || u.last_name
-                                    ? `${u.first_name} ${u.last_name}`.trim()
-                                    : u.email || u.user_id.slice(0, 8) + "..."}
-                                </span>
-                                {u.userRole === "admin" && (
-                                  <Badge className="bg-amber-500 hover:bg-amber-600 flex-shrink-0">
-                                    <Crown className="w-3 h-3 mr-1" />
-                                    Créateur
-                                  </Badge>
-                                )}
-                                {u.userRole === "viewer" && (
-                                  <Badge variant="secondary" className="flex-shrink-0">
-                                    Viewer
-                                  </Badge>
-                                )}
-                                {(() => {
-                                  const personaOption = PERSONA_OPTIONS.find(
-                                    (p) => p.value === u.persona,
-                                  );
-                                  if (personaOption) {
-                                    const Icon = personaOption.icon;
-                                    return (
-                                      <Badge
-                                        variant="outline"
-                                        className="flex-shrink-0 text-[10px] px-1.5 py-0 gap-0.5"
+                    {/* Conversation Thread Panel */}
+                    <Card className="md:col-span-1">
+                      <CardHeader className="pb-3">
+                        <CardTitle className="text-lg">
+                          {selectedConversation
+                            ? `Conversation avec ${selectedConversation.userName || selectedConversation.userEmail}`
+                            : "Détail & Réponse"}
+                        </CardTitle>
+                        <CardDescription>
+                          {selectedConversation
+                            ? `${selectedConversation.totalCount} message${selectedConversation.totalCount > 1 ? "s" : ""}`
+                            : "Sélectionnez une conversation"}
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        {selectedConversation ? (
+                          <ScrollArea className="h-[440px]">
+                            <div className="space-y-4 pr-2">
+                              {selectedConversation.messages.map((msg, idx) => (
+                                <div key={msg.id} className="space-y-2">
+                                  {/* Message bubble */}
+                                  <div
+                                    className={`rounded-lg p-3 ${msg.is_admin_message ? "bg-primary/10 ml-4 border-l-2 border-primary" : "bg-muted/50"}`}
+                                  >
+                                    <div className="flex items-center justify-between mb-1.5">
+                                      <p
+                                        className={`text-xs font-medium flex items-center gap-1 ${msg.is_admin_message ? "text-primary" : "text-muted-foreground"}`}
                                       >
-                                        <Icon className="w-3 h-3" />
-                                        {personaOption.label.split("/")[0].split(" ")[0]}
-                                      </Badge>
-                                    );
-                                  }
-                                  return null;
-                                })()}
-                              </div>
-                              <div className="flex flex-col gap-0.5 mt-1 text-xs text-muted-foreground">
-                                {u.email && <span className="truncate">{u.email}</span>}
-                                <div className="flex items-center gap-4">
-                                  <span>{u.feedbackCount} avis</span>
-                                  <span>
-                                    Inscrit le{" "}
-                                    {format(new Date(u.created_at), "dd/MM/yyyy", { locale: fr })}
-                                  </span>
-                                  {u.has_plate_detection && (
-                                    <Badge className="bg-emerald-500 hover:bg-emerald-600 text-white text-[10px] px-1.5 py-0">
-                                      <Car className="w-3 h-3 mr-0.5" />
-                                      Plaque
-                                    </Badge>
+                                        <User className="w-3 h-3" />
+                                        {msg.is_admin_message
+                                          ? "Admin"
+                                          : `${msg.user_first_name || ""} ${msg.user_last_name || ""}`.trim() ||
+                                            "Utilisateur"}
+                                      </p>
+                                      <p className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                        <Clock className="w-3 h-3" />
+                                        {format(new Date(msg.created_at), "dd MMM yyyy HH:mm", {
+                                          locale: fr,
+                                        })}
+                                      </p>
+                                    </div>
+                                    <p className="text-sm whitespace-pre-wrap">{msg.message}</p>
+
+                                    {msg.phone_number && (
+                                      <div className="mt-2 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 rounded p-2">
+                                        <p className="text-xs font-medium text-green-700 dark:text-green-400">
+                                          📞 {msg.phone_number}
+                                        </p>
+                                      </div>
+                                    )}
+
+                                    {msg.image_url && (
+                                      <a
+                                        href={msg.image_url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="block mt-2"
+                                      >
+                                        <img
+                                          src={msg.image_url}
+                                          alt="Capture d'écran jointe au message de feedback"
+                                          className="max-h-32 rounded border hover:opacity-90 transition-opacity"
+                                        />
+                                      </a>
+                                    )}
+
+                                    {isContactPageMessage(msg.device_info) ? (
+                                      <div className="mt-2 text-[10px] text-muted-foreground">
+                                        Page Contact · {contactName(msg.device_info) || "sans nom"}{" "}
+                                        · {contactEmail(msg.device_info) || "e-mail invalide"}
+                                      </div>
+                                    ) : (
+                                      msg.device_info && (
+                                        <div className="mt-2 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                                          {msg.device_info.platform === "mobile" ? (
+                                            <Smartphone className="w-3 h-3" />
+                                          ) : (
+                                            <Monitor className="w-3 h-3" />
+                                          )}
+                                          <span>
+                                            {msg.device_info.os} · {msg.device_info.browser}
+                                          </span>
+                                        </div>
+                                      )
+                                    )}
+                                  </div>
+
+                                  {/* Admin response(s) */}
+                                  {msg.response && (
+                                    <div className="bg-primary/10 rounded-lg p-3 ml-4 border-l-2 border-primary">
+                                      <p className="text-[11px] text-primary font-medium mb-1">
+                                        Réponse admin
+                                      </p>
+                                      <p className="text-sm whitespace-pre-wrap">{msg.response}</p>
+                                      {msg.responded_at && (
+                                        <p className="text-[10px] text-muted-foreground mt-1.5">
+                                          {format(
+                                            new Date(msg.responded_at),
+                                            "dd MMM yyyy à HH:mm",
+                                            {
+                                              locale: fr,
+                                            },
+                                          )}
+                                        </p>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {/* Separator between messages */}
+                                  {idx < selectedConversation.messages.length - 1 && (
+                                    <div className="border-t border-dashed my-2" />
                                   )}
                                 </div>
-                              </div>
+                              ))}
                             </div>
+                          </ScrollArea>
+                        ) : (
+                          <div className="text-center py-12 text-muted-foreground">
+                            <MessageSquare className="w-12 h-12 mx-auto mb-4 opacity-50" />
+                            <p>Sélectionnez une conversation</p>
+                          </div>
+                        )}
+                        {selectedConversationUserId && (
+                          <div className="border-t mt-3 pt-3">
+                            {isContactConversationKey(selectedConversationUserId) && (
+                              <p className="mb-2 text-xs text-muted-foreground">
+                                Réponse par e-mail à{" "}
+                                {selectedConversation?.userEmail || "l'expéditeur du formulaire"}.
+                                Elle n'apparaît pas dans l'espace messages du compte éventuellement
+                                rattaché.
+                              </p>
+                            )}
+                            <div className="flex gap-2">
+                              <Textarea
+                                ref={adminMessageRef}
+                                placeholder={
+                                  isContactConversationKey(selectedConversationUserId)
+                                    ? "Répondre par e-mail..."
+                                    : "Envoyer un message..."
+                                }
+                                value={adminMessageText}
+                                onChange={(e) => setAdminMessageText(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" && !e.shiftKey && adminMessageText.trim()) {
+                                    e.preventDefault();
+                                    if (isContactConversationKey(selectedConversationUserId)) {
+                                      const lastUserMsg = [
+                                        ...(selectedConversation?.messages || []),
+                                      ]
+                                        .reverse()
+                                        .find((m) => !m.is_admin_message);
+                                      if (lastUserMsg) handleRespond(lastUserMsg, adminMessageText);
+                                    } else {
+                                      sendAdminMessage.mutate(selectedConversationUserId);
+                                    }
+                                  }
+                                }}
+                                rows={1}
+                                className="flex-1 text-sm min-h-[40px] max-h-[200px] resize-none overflow-y-auto"
+                              />
+                              <Button
+                                size="icon"
+                                onClick={() => {
+                                  if (isContactConversationKey(selectedConversationUserId)) {
+                                    const lastUserMsg = [...(selectedConversation?.messages || [])]
+                                      .reverse()
+                                      .find((m) => !m.is_admin_message);
+                                    if (lastUserMsg) handleRespond(lastUserMsg, adminMessageText);
+                                    return;
+                                  }
+                                  sendAdminMessage.mutate(selectedConversationUserId);
+                                }}
+                                disabled={
+                                  !adminMessageText.trim() ||
+                                  sendAdminMessage.isPending ||
+                                  respondMutation.isPending
+                                }
+                              >
+                                {sendAdminMessage.isPending || respondMutation.isPending ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : (
+                                  <Send className="w-4 h-4" />
+                                )}
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </div>
+                )}
+              </TabsContent>
 
+              {/* Users Tab */}
+              <TabsContent value="users" className="space-y-4">
+                {/* Add new admin */}
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-lg flex items-center gap-2">
+                      <UserPlus className="w-5 h-5" />
+                      Ajouter un administrateur
+                    </CardTitle>
+                    <CardDescription>
+                      Entrez l'ID utilisateur pour lui donner les droits admin
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="flex gap-2">
+                      <Input
+                        placeholder="UUID de l'utilisateur (ex: 7858d450-74c5-4403-...)"
+                        value={newAdminId}
+                        onChange={(e) => setNewAdminId(e.target.value)}
+                        className="flex-1 font-mono text-sm"
+                      />
+                      <Button
+                        onClick={handleAddAdmin}
+                        disabled={!newAdminId.trim() || addAdminMutation.isPending}
+                      >
+                        {addAdminMutation.isPending ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Crown className="w-4 h-4" />
+                        )}
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* Search users */}
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-lg flex items-center gap-2">
+                      <Users className="w-5 h-5" />
+                      Liste des utilisateurs
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="flex gap-2 mb-2">
+                      <div className="relative flex-1">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                        <Input
+                          placeholder="Rechercher par prénom, nom ou e-mail..."
+                          value={userSearch}
+                          onChange={(e) => setUserSearch(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              setDebouncedSearch(userSearch);
+                            }
+                          }}
+                          className="pl-10"
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        onClick={() => setDebouncedSearch(userSearch)}
+                        variant="outline"
+                      >
+                        <Search className="w-4 h-4" />
+                      </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground mb-4">
+                      La recherche par nom ou e-mail porte sur tous les comptes.
+                    </p>
+
+                    {usersLoading || rolesLoading ? (
+                      <div className="space-y-2">
+                        {[1, 2, 3].map((i) => (
+                          <Skeleton key={i} className="h-16 w-full" />
+                        ))}
+                      </div>
+                    ) : usersError && !userSearchResult ? (
+                      <p className="text-center py-8 text-sm text-destructive">
+                        Impossible de charger les comptes.
+                      </p>
+                    ) : filteredUsers.length === 0 ? (
+                      <div className="text-center py-8 text-muted-foreground">
+                        <Users className="w-12 h-12 mx-auto mb-4 opacity-50" />
+                        <p>Aucun utilisateur trouvé</p>
+                      </div>
+                    ) : (
+                      <ScrollArea
+                        key={`${debouncedSearch}-${effectiveUserPage}`}
+                        className={`h-[400px] ${usersArePlaceholder ? "opacity-70" : ""}`}
+                      >
+                        <div className="space-y-2">
+                          {filteredUsers.map((u) => (
                             <div
-                              className="flex items-center gap-2 flex-shrink-0"
-                              onClick={(e) => e.stopPropagation()}
+                              key={u.user_id}
+                              className="flex items-center justify-between p-3 rounded-lg border bg-card hover:bg-muted/50 cursor-pointer transition-colors"
+                              onClick={() => {
+                                setSelectedUser(u);
+                                setUserSheetOpen(true);
+                              }}
                             >
-                              {u.isAdmin ? (
-                                <div className="flex items-center gap-1">
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <User className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+                                  <span className="text-sm font-medium truncate">
+                                    {u.first_name || u.last_name
+                                      ? `${u.first_name} ${u.last_name}`.trim()
+                                      : u.email || u.user_id.slice(0, 8) + "..."}
+                                  </span>
+                                  {u.userRole === "admin" && (
+                                    <Badge className="bg-amber-500 hover:bg-amber-600 flex-shrink-0">
+                                      <Crown className="w-3 h-3 mr-1" />
+                                      Créateur
+                                    </Badge>
+                                  )}
+                                  {u.userRole === "viewer" && (
+                                    <Badge variant="secondary" className="flex-shrink-0">
+                                      Viewer
+                                    </Badge>
+                                  )}
+                                  {(() => {
+                                    const personaOption = PERSONA_OPTIONS.find(
+                                      (p) => p.value === u.persona,
+                                    );
+                                    if (personaOption) {
+                                      const Icon = personaOption.icon;
+                                      return (
+                                        <Badge
+                                          variant="outline"
+                                          className="flex-shrink-0 text-[10px] px-1.5 py-0 gap-0.5"
+                                        >
+                                          <Icon className="w-3 h-3" />
+                                          {personaOption.label.split("/")[0].split(" ")[0]}
+                                        </Badge>
+                                      );
+                                    }
+                                    return null;
+                                  })()}
+                                </div>
+                                <div className="flex flex-col gap-0.5 mt-1 text-xs text-muted-foreground">
+                                  {u.email && <span className="truncate">{u.email}</span>}
+                                  <div className="flex items-center gap-4">
+                                    <span>{u.feedbackCount} avis</span>
+                                    <span>
+                                      Inscrit le{" "}
+                                      {format(new Date(u.created_at), "dd/MM/yyyy", { locale: fr })}
+                                    </span>
+                                    {u.has_plate_detection && (
+                                      <Badge className="bg-emerald-500 hover:bg-emerald-600 text-white text-[10px] px-1.5 py-0">
+                                        <Car className="w-3 h-3 mr-0.5" />
+                                        Plaque
+                                      </Badge>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div
+                                className="flex items-center gap-2 flex-shrink-0"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {u.isAdmin ? (
+                                  <div className="flex items-center gap-1">
+                                    <DropdownMenu>
+                                      <DropdownMenuTrigger asChild>
+                                        <Button
+                                          variant="outline"
+                                          size="sm"
+                                          disabled={addAdminMutation.isPending}
+                                        >
+                                          {u.userRole === "admin" ? (
+                                            <Crown className="w-4 h-4 text-amber-500" />
+                                          ) : (
+                                            <Eye className="w-4 h-4" />
+                                          )}
+                                        </Button>
+                                      </DropdownMenuTrigger>
+                                      <DropdownMenuContent align="end">
+                                        <DropdownMenuItem
+                                          onClick={() =>
+                                            addAdminMutation.mutate({
+                                              userId: u.user_id,
+                                              role: "admin",
+                                            })
+                                          }
+                                          className={u.userRole === "admin" ? "bg-accent" : ""}
+                                        >
+                                          <Crown className="w-4 h-4 mr-2 text-amber-500" />
+                                          Créateur
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                          onClick={() =>
+                                            addAdminMutation.mutate({
+                                              userId: u.user_id,
+                                              role: "viewer",
+                                            })
+                                          }
+                                          className={u.userRole === "viewer" ? "bg-accent" : ""}
+                                        >
+                                          <Eye className="w-4 h-4 mr-2" />
+                                          Viewer
+                                        </DropdownMenuItem>
+                                      </DropdownMenuContent>
+                                    </DropdownMenu>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => {
+                                        if (u.user_id === user?.id) {
+                                          toast({
+                                            title: "Action impossible",
+                                            description:
+                                              "Vous ne pouvez pas retirer vos propres droits",
+                                            variant: "destructive",
+                                          });
+                                          return;
+                                        }
+                                        removeAdminMutation.mutate(u.user_id);
+                                      }}
+                                      disabled={
+                                        removeAdminMutation.isPending || u.user_id === user?.id
+                                      }
+                                      className="text-destructive hover:text-destructive"
+                                    >
+                                      <UserMinus className="w-4 h-4" />
+                                    </Button>
+                                  </div>
+                                ) : (
                                   <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
                                       <Button
@@ -1337,11 +1557,7 @@ const Admin = () => {
                                         size="sm"
                                         disabled={addAdminMutation.isPending}
                                       >
-                                        {u.userRole === "admin" ? (
-                                          <Crown className="w-4 h-4 text-amber-500" />
-                                        ) : (
-                                          <Eye className="w-4 h-4" />
-                                        )}
+                                        <Crown className="w-4 h-4" />
                                       </Button>
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent align="end">
@@ -1352,7 +1568,6 @@ const Admin = () => {
                                             role: "admin",
                                           })
                                         }
-                                        className={u.userRole === "admin" ? "bg-accent" : ""}
                                       >
                                         <Crown className="w-4 h-4 mr-2 text-amber-500" />
                                         Créateur
@@ -1364,192 +1579,132 @@ const Admin = () => {
                                             role: "viewer",
                                           })
                                         }
-                                        className={u.userRole === "viewer" ? "bg-accent" : ""}
                                       >
                                         <Eye className="w-4 h-4 mr-2" />
                                         Viewer
                                       </DropdownMenuItem>
                                     </DropdownMenuContent>
                                   </DropdownMenu>
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => {
-                                      if (u.user_id === user?.id) {
-                                        toast({
-                                          title: "Action impossible",
-                                          description:
-                                            "Vous ne pouvez pas retirer vos propres droits",
-                                          variant: "destructive",
-                                        });
-                                        return;
-                                      }
-                                      removeAdminMutation.mutate(u.user_id);
-                                    }}
-                                    disabled={
-                                      removeAdminMutation.isPending || u.user_id === user?.id
-                                    }
-                                    className="text-destructive hover:text-destructive"
-                                  >
-                                    <UserMinus className="w-4 h-4" />
-                                  </Button>
-                                </div>
-                              ) : (
-                                <DropdownMenu>
-                                  <DropdownMenuTrigger asChild>
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      disabled={addAdminMutation.isPending}
-                                    >
-                                      <Crown className="w-4 h-4" />
-                                    </Button>
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent align="end">
-                                    <DropdownMenuItem
-                                      onClick={() =>
-                                        addAdminMutation.mutate({
-                                          userId: u.user_id,
-                                          role: "admin",
-                                        })
-                                      }
-                                    >
-                                      <Crown className="w-4 h-4 mr-2 text-amber-500" />
-                                      Créateur
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                      onClick={() =>
-                                        addAdminMutation.mutate({
-                                          userId: u.user_id,
-                                          role: "viewer",
-                                        })
-                                      }
-                                    >
-                                      <Eye className="w-4 h-4 mr-2" />
-                                      Viewer
-                                    </DropdownMenuItem>
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
-                              )}
-                              <ChevronRight className="w-4 h-4 text-muted-foreground" />
+                                )}
+                                <ChevronRight className="w-4 h-4 text-muted-foreground" />
+                              </div>
                             </div>
-                          </div>
-                        ))}
-                      </div>
-                    </ScrollArea>
-                  )}
-                  <AdminUserPagination
-                    page={effectiveUserPage}
-                    total={userListTotal}
-                    onPageChange={setUserPage}
-                    disabled={usersArePlaceholder}
-                  />
-                </CardContent>
-              </Card>
-            </TabsContent>
-
-            {/* Finances Tab */}
-            <TabsContent value="costs">
-              <Tabs defaultValue="costs-sub" className="w-full">
-                <TabsList className="mb-4">
-                  <TabsTrigger value="costs-sub" className="text-xs sm:text-sm">
-                    <Euro className="w-3.5 h-3.5 mr-1.5" />
-                    Coûts API
-                  </TabsTrigger>
-                  <TabsTrigger value="affiliation" className="text-xs sm:text-sm">
-                    <Link2 className="w-3.5 h-3.5 mr-1.5" />
-                    Affiliation
-                  </TabsTrigger>
-                  <TabsTrigger value="partners" className="text-xs sm:text-sm">
-                    <Link2 className="w-3.5 h-3.5 mr-1.5" />
-                    Partenaires
-                  </TabsTrigger>
-                </TabsList>
-                <TabsContent value="costs-sub">
-                  <AdminCosts />
-                </TabsContent>
-                <TabsContent value="affiliation">
-                  <AdminAffiliation />
-                </TabsContent>
-                <TabsContent value="partners">
-                  <AdminPartners />
-                </TabsContent>
-              </Tabs>
-            </TabsContent>
-
-            {/* Monitoring Tab */}
-            <TabsContent value="monitoring" className="space-y-4">
-              <AdminMonitoring />
-              <AdminBotTest />
-            </TabsContent>
-
-            {/* Autopilot Tab */}
-            <TabsContent value="autopilot">
-              <AdminAutopilot />
-            </TabsContent>
-
-            {/* Content Freshness Tab */}
-            <TabsContent value="freshness">
-              <AdminContentFreshness />
-            </TabsContent>
-
-            {/* Tour Recovery Tab */}
-            <TabsContent value="tour-recovery">
-              <Tabs defaultValue="usage" className="w-full">
-                <TabsList>
-                  <TabsTrigger value="usage" className="text-xs sm:text-sm">
-                    Usage
-                  </TabsTrigger>
-                  <TabsTrigger value="recovery" className="text-xs sm:text-sm">
-                    Reprise
-                  </TabsTrigger>
-                </TabsList>
-                <TabsContent value="usage" className="mt-4">
-                  <AdminTourMode />
-                </TabsContent>
-                <TabsContent value="recovery" className="mt-4">
-                  <AdminTourRecovery />
-                </TabsContent>
-              </Tabs>
-            </TabsContent>
-
-            {/* API Partners Tab */}
-            <TabsContent value="api-partners">
-              <AdminApiPartners />
-            </TabsContent>
-
-            {/* Surveys Tab */}
-            <TabsContent value="forum">
-              <AdminForum />
-            </TabsContent>
-
-            <TabsContent value="reviews">
-              <AdminReviews />
-            </TabsContent>
-
-            <TabsContent value="surveys">
-              <AdminSurveys />
-            </TabsContent>
-
-            {/* Docs Tab */}
-            <TabsContent value="docs">
-              <AdminDocumentation />
-            </TabsContent>
-
-            <TabsContent value="wavespeed">
-              <AdminWavespeed />
-            </TabsContent>
-
-            <TabsContent value="linkedin">
-              <AdminLinkedIn />
-            </TabsContent>
-
-            {adminRole !== "viewer" && (
-              <TabsContent value="github">
-                <AdminGitHubActions />
+                          ))}
+                        </div>
+                      </ScrollArea>
+                    )}
+                    <AdminUserPagination
+                      page={effectiveUserPage}
+                      total={userListTotal}
+                      onPageChange={setUserPage}
+                      disabled={usersArePlaceholder}
+                    />
+                  </CardContent>
+                </Card>
               </TabsContent>
-            )}
-          </Tabs>
+
+              {/* Finances Tab */}
+              <TabsContent value="costs">
+                <Tabs defaultValue="costs-sub" className="w-full">
+                  <TabsList className="mb-4">
+                    <TabsTrigger value="costs-sub" className="text-xs sm:text-sm">
+                      <Euro className="w-3.5 h-3.5 mr-1.5" />
+                      Coûts API
+                    </TabsTrigger>
+                    <TabsTrigger value="affiliation" className="text-xs sm:text-sm">
+                      <Link2 className="w-3.5 h-3.5 mr-1.5" />
+                      Affiliation
+                    </TabsTrigger>
+                    <TabsTrigger value="partners" className="text-xs sm:text-sm">
+                      <Link2 className="w-3.5 h-3.5 mr-1.5" />
+                      Partenaires
+                    </TabsTrigger>
+                  </TabsList>
+                  <TabsContent value="costs-sub">
+                    <AdminCosts />
+                  </TabsContent>
+                  <TabsContent value="affiliation">
+                    <AdminAffiliation />
+                  </TabsContent>
+                  <TabsContent value="partners">
+                    <AdminPartners />
+                  </TabsContent>
+                </Tabs>
+              </TabsContent>
+
+              {/* Monitoring Tab */}
+              <TabsContent value="monitoring" className="space-y-4">
+                <AdminMonitoring />
+                <AdminBotTest />
+              </TabsContent>
+
+              {/* Autopilot Tab */}
+              <TabsContent value="autopilot">
+                <AdminAutopilot />
+              </TabsContent>
+
+              {/* Content Freshness Tab */}
+              <TabsContent value="freshness">
+                <AdminContentFreshness />
+              </TabsContent>
+
+              {/* Tour Recovery Tab */}
+              <TabsContent value="tour-recovery">
+                <Tabs defaultValue="usage" className="w-full">
+                  <TabsList>
+                    <TabsTrigger value="usage" className="text-xs sm:text-sm">
+                      Usage
+                    </TabsTrigger>
+                    <TabsTrigger value="recovery" className="text-xs sm:text-sm">
+                      Reprise
+                    </TabsTrigger>
+                  </TabsList>
+                  <TabsContent value="usage" className="mt-4">
+                    <AdminTourMode />
+                  </TabsContent>
+                  <TabsContent value="recovery" className="mt-4">
+                    <AdminTourRecovery />
+                  </TabsContent>
+                </Tabs>
+              </TabsContent>
+
+              {/* API Partners Tab */}
+              <TabsContent value="api-partners">
+                <AdminApiPartners />
+              </TabsContent>
+
+              {/* Surveys Tab */}
+              <TabsContent value="forum">
+                <AdminForum />
+              </TabsContent>
+
+              <TabsContent value="reviews">
+                <AdminReviews />
+              </TabsContent>
+
+              <TabsContent value="surveys">
+                <AdminSurveys />
+              </TabsContent>
+
+              {/* Docs Tab */}
+              <TabsContent value="docs">
+                <AdminDocumentation />
+              </TabsContent>
+
+              <TabsContent value="wavespeed">
+                <AdminWavespeed />
+              </TabsContent>
+
+              <TabsContent value="linkedin">
+                <AdminLinkedIn />
+              </TabsContent>
+
+              {adminRole !== "viewer" && (
+                <TabsContent value="github">
+                  <AdminGitHubActions />
+                </TabsContent>
+              )}
+            </Tabs>
           </LazyBoundary>
         </main>
 
@@ -1566,13 +1721,16 @@ const Admin = () => {
             <AlertDialogHeader>
               <AlertDialogTitle>Supprimer cette conversation ?</AlertDialogTitle>
               <AlertDialogDescription>
-                Tous les messages de cet utilisateur seront définitivement supprimés.
+                Tous les messages de cette conversation seront définitivement supprimés.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Annuler</AlertDialogCancel>
               <AlertDialogAction
-                onClick={() => convoToDelete && deleteConversation.mutate(convoToDelete)}
+                onClick={() => {
+                  const convo = conversations.find((c) => c.userId === convoToDelete);
+                  if (convo) deleteConversation.mutate(convo.messages.map((m) => m.id));
+                }}
                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               >
                 Supprimer

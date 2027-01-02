@@ -857,7 +857,7 @@ export type Database = {
           responded_at: string | null
           response: string | null
           status: string | null
-          user_id: string
+          user_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -873,7 +873,7 @@ export type Database = {
           responded_at?: string | null
           response?: string | null
           status?: string | null
-          user_id: string
+          user_id?: string | null
         }
         Update: {
           created_at?: string
@@ -888,7 +888,7 @@ export type Database = {
           responded_at?: string | null
           response?: string | null
           status?: string | null
-          user_id?: string
+          user_id?: string | null
         }
         Relationships: []
       }
